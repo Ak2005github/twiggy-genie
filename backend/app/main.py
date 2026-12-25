@@ -4,19 +4,24 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.routing import Route
 
 from . import simulator
 from .config import get_settings
 from .errors import DomainError
+from .mcp_server import build_mcp_app
 from .routers import auth, cart, catalog, orders
 from .seed import init_db
+
+mcp_app, mcp_gate = build_mcp_app()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
     task = asyncio.create_task(simulator.run()) if get_settings().sim_enabled else None
-    yield
+    async with mcp_app.router.lifespan_context(mcp_app):
+        yield
     if task:
         task.cancel()
         with suppress(asyncio.CancelledError):
@@ -28,6 +33,8 @@ app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+# Plain routes, not a mount: a mount would answer /mcp with a redirect some clients drop.
+app.router.routes += [Route("/mcp", mcp_gate), Route("/mcp/", mcp_gate)]
 
 
 @app.exception_handler(DomainError)
