@@ -1,0 +1,89 @@
+"""Translate between MCP tools and what a chat model sees.
+
+Free LLM tiers limit tokens per minute, and the tool list is sent on every call, so both
+directions are kept small.
+"""
+
+import json
+from typing import Any
+
+from mcp_types import CallToolResult, Tool
+
+
+def to_llm_tool(tool: Tool) -> dict:
+    schema = tool.input_schema
+    required = schema.get("required", [])
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": " ".join((tool.description or "").split()),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    name: _property(prop, optional=name not in required)
+                    for name, prop in schema.get("properties", {}).items()
+                },
+                "required": required,
+            },
+        },
+    }
+
+
+def _property(prop: dict, *, optional: bool) -> dict:
+    """Shorten one property. Models often send null for "not needed", and some providers reject
+    that before we ever see it, so every optional property accepts null."""
+    out = {k: v for k, v in prop.items() if k not in ("title", "default", "anyOf")}
+    for choice in prop.get("anyOf", []):
+        if choice.get("type") != "null":
+            out = {**{k: v for k, v in choice.items() if k != "title"}, **out}
+    if optional and isinstance(out.get("type"), str):
+        out["type"] = [out["type"], "null"]
+        if "enum" in out:
+            out["enum"] = [*out["enum"], None]
+    return out
+
+
+def parse_arguments(raw: str) -> dict[str, Any]:
+    """Raises ValueError if this is not a JSON object. Nulls mean "not given"."""
+    args = json.loads(raw or "{}")
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be a JSON object")
+    return {k: v for k, v in args.items() if v is not None}
+
+
+_DISH = ("id", "name", "price", "veg_type", "spice_level", "allergens", "rating", "eta_minutes")
+_RESTAURANT = ("id", "name", "cuisine", "rating")
+
+
+def _pick(source: dict, keys: tuple[str, ...]) -> dict:
+    return {k: source[k] for k in keys if source.get(k) not in (None, [], "")}
+
+
+def result_for_llm(name: str, result: CallToolResult) -> str:
+    if result.is_error or result.structured_content is None:
+        return "ERROR " + " ".join(getattr(c, "text", "") for c in result.content)
+    data = result.structured_content
+    if name == "search_restaurants" and data["restaurants"]:
+        data = {
+            "restaurants": [
+                _pick(r, _RESTAURANT) | {"dishes": [_pick(d, _DISH) for d in r["dishes"]]}
+                for r in data["restaurants"]
+            ],
+            "total_restaurants": data["total_restaurants"],
+        }
+    elif name == "get_menu":
+        # The model never sees a dish this user cannot have, so it cannot suggest one.
+        data = {
+            "restaurant": _pick(data["restaurant"], (*_RESTAURANT, "is_open")),
+            "dishes": [_pick(d, _DISH) for d in data["dishes"] if d["allowed"]],
+            "hidden_because_of_diet_or_allergens": data["blocked_count"],
+        }
+    else:
+        # The model never sees a confirmation id, so it cannot use, repeat or leak one.
+        data = {
+            k: v
+            for k, v in data.items()
+            if v not in (None, [], "") and k not in ("confirmation_id", "expires_at", "next_step")
+        }
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))

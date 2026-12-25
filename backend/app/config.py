@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +29,11 @@ class Settings(BaseSettings):
     sim_accept_after: float = 15
     sim_prepare_after: float = 90
     sim_seconds_per_minute: float = 2
+
+    # Any OpenAI-compatible provider works. Groq is the default.
+    groq_api_key: SecretStr | None = None
+    llm_base_url: str = "https://api.groq.com/openai/v1"
+    llm_model: str = "openai/gpt-oss-120b"
 
 
 @lru_cache

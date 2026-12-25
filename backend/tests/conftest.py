@@ -1,7 +1,10 @@
 """Tests run on SQLite by default. Set TEST_DATABASE_URL to run the same suite on Postgres."""
 
+import asyncio
 import os
+import socket
 import tempfile
+from contextlib import asynccontextmanager
 
 _tmp = tempfile.mkdtemp()
 os.environ["DATABASE_URL"] = os.environ.get(
@@ -10,7 +13,12 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ["SIM_ENABLED"] = "false"  # tests move the clock themselves
 
 import httpx  # noqa: E402
+import httpx2  # noqa: E402
+import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
+import uvicorn  # noqa: E402
+from mcp import Client  # noqa: E402
+from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
 from app import db  # noqa: E402
 from app.main import app  # noqa: E402
@@ -61,3 +69,34 @@ async def eval_user(make_client):
         return make_client(res.json()["token"])
 
     return build
+
+
+@pytest_asyncio.fixture(scope="session")
+async def server(database):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
+    task = asyncio.create_task(srv.serve())
+    while not srv.started:  # noqa: ASYNC110
+        await asyncio.sleep(0.02)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    await task
+
+
+@pytest.fixture
+def connect(server):
+    @asynccontextmanager
+    async def _connect(mode="auto", **profile):
+        body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru"} | profile
+        async with httpx.AsyncClient(base_url=server) as api:
+            token = (await api.post("/api/eval/token", json=body)).json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        async with (
+            httpx2.AsyncClient(headers=headers, timeout=30) as http,
+            Client(streamable_http_client(f"{server}/mcp", http_client=http), mode=mode) as client,
+        ):
+            yield client
+
+    return _connect

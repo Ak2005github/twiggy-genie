@@ -1,54 +1,14 @@
 """Drives /mcp with the official MCP client over real HTTP, as Cursor or Claude Desktop would."""
 
 import asyncio
-import socket
-from contextlib import asynccontextmanager
 
 import httpx
-import httpx2
 import pytest
-import pytest_asyncio
-import uvicorn
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
-
-from app.main import app
 
 CONTRACT_TOOLS = {
     "search_restaurants", "get_menu", "add_to_cart", "view_cart",
     "preview_order", "place_order", "track_order", "cancel_order",
 }  # fmt: skip
-
-
-@pytest_asyncio.fixture(scope="session")
-async def server(database):
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
-    task = asyncio.create_task(srv.serve())
-    while not srv.started:  # noqa: ASYNC110
-        await asyncio.sleep(0.02)
-    yield f"http://127.0.0.1:{port}"
-    srv.should_exit = True
-    await task
-
-
-@pytest.fixture
-def connect(server):
-    @asynccontextmanager
-    async def _connect(mode="auto", **profile):
-        body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru"} | profile
-        async with httpx.AsyncClient(base_url=server) as api:
-            token = (await api.post("/api/eval/token", json=body)).json()["token"]
-        headers = {"Authorization": f"Bearer {token}"}
-        async with (
-            httpx2.AsyncClient(headers=headers, timeout=30) as http,
-            Client(streamable_http_client(f"{server}/mcp", http_client=http), mode=mode) as client,
-        ):
-            yield client
-
-    return _connect
 
 
 async def ok(client, tool, **args):
