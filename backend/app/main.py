@@ -9,11 +9,9 @@ from starlette.routing import Route
 from . import simulator
 from .config import get_settings
 from .errors import DomainError
-from .mcp_server import build_mcp_app
-from .routers import auth, cart, catalog, orders
+from .mcp_server import mcp_app, mcp_gate
+from .routers import auth, cart, catalog, genie, orders
 from .seed import init_db
-
-mcp_app, mcp_gate = build_mcp_app()
 
 
 @asynccontextmanager
@@ -33,6 +31,7 @@ app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
+app.include_router(genie.router)
 # Plain routes, not a mount: a mount would answer /mcp with a redirect some clients drop.
 app.router.routes += [Route("/mcp", mcp_gate), Route("/mcp/", mcp_gate)]
 

@@ -9,6 +9,7 @@ from fastapi import Depends, Request
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import db
 from .config import get_settings
 from .db import get_session
 from .errors import DomainError
@@ -39,9 +40,11 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-async def issue_token(session: AsyncSession, user: User, kind: str) -> str:
+async def issue_token(
+    session: AsyncSession, user: User, kind: str, ttl: timedelta | None = None
+) -> str:
     token = f"twg_{secrets.token_urlsafe(32)}"
-    ttl = timedelta(days=get_settings().token_ttl_days)
+    ttl = ttl or timedelta(days=get_settings().token_ttl_days)
     session.add(
         AuthToken(token_hash=_digest(token), user_id=user.id, kind=kind, expires_at=utcnow() + ttl)
     )
@@ -77,3 +80,9 @@ async def current_user(request: Request, session: AsyncSession = Depends(get_ses
     if user is None:
         raise DomainError("UNAUTHENTICATED", "Log in, or send a valid bearer token.", 401)
     return user
+
+
+async def current_user_id(request: Request) -> str:
+    """For streams. A dependency session would hold a database connection until they end."""
+    async with db.SessionLocal() as session:
+        return (await current_user(request, session)).id

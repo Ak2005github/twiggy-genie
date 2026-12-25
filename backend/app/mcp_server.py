@@ -271,3 +271,6 @@ def build_mcp_app() -> tuple[Starlette, ASGIApp]:
         expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
     )
     return inner, gate
+
+
+mcp_app, mcp_gate = build_mcp_app()

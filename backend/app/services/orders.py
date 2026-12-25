@@ -10,18 +10,21 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import events
 from ..config import get_settings
 from ..errors import DomainError
 from ..models import (
     CartItem,
     Confirmation,
+    GroupOrder,
     Order,
     OrderEvent,
     OrderItem,
     OrderStatus,
+    Restaurant,
     User,
     utcnow,
 )
@@ -216,10 +219,16 @@ async def place(session: AsyncSession, user: User, confirmation_id: str) -> Plac
     )
     session.add(OrderEvent(order_id=order.id, status=OrderStatus.PLACED, at=now))
     await session.execute(delete(CartItem).where(CartItem.user_id == user.id))
+    await session.execute(
+        update(GroupOrder).where(GroupOrder.host_id == user.id).values(is_open=False)
+    )
     await session.commit()
+    placed = order_out(await _load(session, user, order.id))
+    events.publish(user.id, "cart", carts.CartOut().model_dump(mode="json"))
+    events.publish(user.id, "order", placed.model_dump(mode="json"))
     return PlaceOut(
         status="placed",
-        order=order_out(await _load(session, user, order.id)),
+        order=placed,
         next_step="Tell the user the order id and the ETA.",
     )
 
@@ -261,7 +270,11 @@ async def _move(session: AsyncSession, order: Order, status: OrderStatus, at: da
         session.add(OrderEvent(order_id=order.id, status=status, at=at))
     await session.commit()
     await session.refresh(order)
-    return moved.rowcount == 1
+    if moved.rowcount != 1:
+        return False
+    await session.refresh(order, ["events"])
+    events.publish(order.user_id, "order", order_out(order).model_dump(mode="json"))
+    return True
 
 
 async def advance(session: AsyncSession, order: Order, now: datetime | None = None) -> None:
@@ -301,6 +314,25 @@ async def history(session: AsyncSession, user: User, limit: int = 20) -> list[Or
         select(Order).where(Order.user_id == user.id).order_by(Order.created_at.desc()).limit(limit)
     )
     return [order_out(o) for o in rows]
+
+
+async def usual(session: AsyncSession, user: User, limit: int = 3) -> list[dict]:
+    """The dishes this user orders most, for "my usual"."""
+    times = func.count(func.distinct(Order.id)).label("times")
+    rows = await session.execute(
+        select(OrderItem.dish_id, OrderItem.name, Restaurant.name, times)
+        .join(Order, Order.id == OrderItem.order_id)
+        .join(Restaurant, Restaurant.id == Order.restaurant_id)
+        .where(
+            Order.user_id == user.id,
+            Order.status != OrderStatus.CANCELLED,
+            Restaurant.city == user.city,
+        )
+        .group_by(OrderItem.dish_id, OrderItem.name, Restaurant.name)
+        .order_by(times.desc(), func.max(Order.created_at).desc())
+        .limit(limit)
+    )
+    return [{"dish_id": d, "dish": n, "restaurant": r, "times": t} for d, n, r, t in rows]
 
 
 async def cancel(session: AsyncSession, user: User, order_id: str) -> OrderOut:

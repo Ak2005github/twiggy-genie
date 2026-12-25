@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import events
 from ..config import get_settings
 from ..errors import DomainError
 from ..models import CartItem, Restaurant, User
@@ -94,6 +95,13 @@ async def view(session: AsyncSession, user: User) -> CartOut:
     return cart_out(user, await cart_items(session, user))
 
 
+async def _changed(session: AsyncSession, user: User) -> CartOut:
+    """The new cart, also sent to the user's open tabs whichever client made the change."""
+    cart = await view(session, user)
+    events.publish(user.id, "cart", cart.model_dump(mode="json"))
+    return cart
+
+
 def _check_quantity(quantity: int) -> None:
     most = get_settings().max_quantity
     if not 1 <= quantity <= most:
@@ -130,7 +138,7 @@ async def add(
     else:
         session.add(CartItem(user_id=user.id, dish_id=dish.id, quantity=quantity))
     await session.commit()
-    return await view(session, user)
+    return await _changed(session, user)
 
 
 async def set_quantity(session: AsyncSession, user: User, dish_id: str, quantity: int) -> CartOut:
@@ -147,10 +155,10 @@ async def set_quantity(session: AsyncSession, user: User, dish_id: str, quantity
         ensure_dish_allowed(user, line.dish)
         line.quantity = quantity
     await session.commit()
-    return await view(session, user)
+    return await _changed(session, user)
 
 
 async def clear(session: AsyncSession, user: User) -> CartOut:
     await session.execute(delete(CartItem).where(CartItem.user_id == user.id))
     await session.commit()
-    return CartOut()
+    return await _changed(session, user)

@@ -217,3 +217,45 @@ class OrderEvent(Base):
     order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
     status: Mapped[OrderStatus] = mapped_column(String(20))
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# --- chat and group orders -------------------------------------------------
+
+
+class Conversation(Base):
+    """One running chat per user, so a reload or a restart does not lose it."""
+
+    __tablename__ = "conversations"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    messages: Mapped[list] = mapped_column(JSON, default=list)  # what the model sees
+    transcript: Mapped[list] = mapped_column(JSON, default=list)  # what the user sees
+    pending: Mapped[dict | None] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class GroupOrder(Base):
+    """A shared link. Friends add dishes to the host's cart, and only the host can order."""
+
+    __tablename__ = "group_orders"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    host_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    is_open: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    items: Mapped[list["GroupItem"]] = relationship(lazy="selectin", order_by="GroupItem.id")
+
+
+class GroupItem(Base):
+    """Who asked for what. The cart holds the real quantities."""
+
+    __tablename__ = "group_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(ForeignKey("group_orders.code"), index=True)
+    friend: Mapped[str] = mapped_column(String(40))
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"))
+    dish_name: Mapped[str] = mapped_column(String(120))
+    quantity: Mapped[int] = mapped_column(Integer)
