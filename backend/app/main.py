@@ -10,7 +10,7 @@ from . import simulator
 from .config import get_settings
 from .errors import DomainError
 from .mcp_server import mcp_app, mcp_gate
-from .routers import auth, cart, catalog, genie, orders
+from .routers import auth, cart, catalog, genie, groups, orders
 from .seed import init_db
 
 
@@ -32,6 +32,7 @@ app.include_router(catalog.router)
 app.include_router(cart.router)
 app.include_router(orders.router)
 app.include_router(genie.router)
+app.include_router(groups.router)
 # Plain routes, not a mount: a mount would answer /mcp with a redirect some clients drop.
 app.router.routes += [Route("/mcp", mcp_gate), Route("/mcp/", mcp_gate)]
 
