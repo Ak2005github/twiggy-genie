@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .errors import DomainError
-from .routers import auth
+from .routers import auth, catalog
 from .seed import init_db
 
 
@@ -17,6 +17,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Twiggy", version="0.1.0", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(catalog.router)
 
 
 @app.exception_handler(DomainError)
