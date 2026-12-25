@@ -1,24 +1,33 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from . import simulator
+from .config import get_settings
 from .errors import DomainError
-from .routers import auth, cart, catalog
+from .routers import auth, cart, catalog, orders
 from .seed import init_db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    task = asyncio.create_task(simulator.run()) if get_settings().sim_enabled else None
     yield
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 app = FastAPI(title="Twiggy", version="0.1.0", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(cart.router)
+app.include_router(orders.router)
 
 
 @app.exception_handler(DomainError)
