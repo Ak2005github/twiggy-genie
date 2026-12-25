@@ -9,9 +9,11 @@ os.environ["DATABASE_URL"] = os.environ.get(
 )
 os.environ["SIM_ENABLED"] = "false"  # tests move the clock themselves
 
+import httpx  # noqa: E402
 import pytest_asyncio  # noqa: E402
 
 from app import db  # noqa: E402
+from app.main import app  # noqa: E402
 from app.seed import init_db  # noqa: E402
 
 
@@ -28,3 +30,34 @@ async def database():
 async def session():
     async with db.SessionLocal() as s:
         yield s
+
+
+@pytest_asyncio.fixture
+async def make_client():
+    """Build API clients that keep their own cookies, as separate browsers would."""
+    clients = []
+
+    def build(token: str | None = None) -> httpx.AsyncClient:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers
+        )
+        clients.append(client)
+        return client
+
+    yield build
+    for client in clients:
+        await client.aclose()
+
+
+@pytest_asyncio.fixture
+async def eval_user(make_client):
+    """Create a user through the contract endpoint and return a client logged in as them."""
+
+    async def build(**profile) -> httpx.AsyncClient:
+        body = {"diet": "nonveg", "allergens": [], "city": "Bengaluru"} | profile
+        res = await make_client().post("/api/eval/token", json=body)
+        assert res.status_code == 200, res.text
+        return make_client(res.json()["token"])
+
+    return build
