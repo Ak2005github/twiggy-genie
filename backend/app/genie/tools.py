@@ -80,5 +80,10 @@ def result_for_llm(name: str, result: CallToolResult) -> str:
             "hidden_because_of_diet_or_allergens": data["blocked_count"],
         }
     else:
-        data = {k: v for k, v in data.items() if v not in (None, [], "")}
+        # The model never sees a confirmation id, so it cannot use, repeat or leak one.
+        data = {
+            k: v
+            for k, v in data.items()
+            if v not in (None, [], "") and k not in ("confirmation_id", "expires_at", "next_step")
+        }
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
