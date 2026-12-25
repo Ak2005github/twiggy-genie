@@ -144,3 +144,15 @@ async def test_bad_ids_and_filters(eval_user):
     c = await eval_user()
     assert (await c.get("/api/restaurants/R999/menu")).status_code == 404
     assert (await c.get("/api/restaurants", params={"max_price": -1})).status_code == 422
+
+
+async def test_menu_by_name(eval_user):
+    c = await eval_user()
+    m = (await c.get("/api/restaurants/dosa junction 7/menu")).json()
+    assert m["restaurant"]["id"] == "R007"
+
+
+async def test_menu_by_a_name_that_does_not_exist_lists_similar_ones(eval_user):
+    res = await (await eval_user()).get("/api/restaurants/Spice House 7/menu")
+    assert res.status_code == 404
+    assert "Dosa Junction 7 (R007)" in res.json()["error"]["message"]

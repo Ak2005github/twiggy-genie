@@ -79,5 +79,5 @@ def reasons_to_ask_again(user: User, total: int) -> list[str]:
     if total > limit:
         reasons.append(f"The total of ₹{total} is above ₹{limit}.")
     if user.default_budget is not None and total > user.default_budget:
-        reasons.append(f"The total of ₹{total} is above the user's ₹{user.default_budget} budget.")
+        reasons.append(f"The total of ₹{total} is above the ₹{user.default_budget} budget.")
     return reasons

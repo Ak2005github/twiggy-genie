@@ -288,11 +288,26 @@ def _explain(candidates: list[Dish], limits: dict[str, Callable[[Dish], bool]]) 
     return out
 
 
-async def get_restaurant(session: AsyncSession, restaurant_id: str) -> Restaurant:
-    restaurant = await session.get(Restaurant, restaurant_id.strip().upper())
-    if restaurant is None:
-        raise DomainError("RESTAURANT_NOT_FOUND", f"No restaurant with id {restaurant_id!r}.", 404)
-    return restaurant
+async def find_restaurant(session: AsyncSession, user: User, ref: str) -> Restaurant:
+    """Look up by id, or by exact name in the user's city. People and models both use names.
+
+    A near miss is an error that lists similar names. Picking one silently would order from a
+    place the user never mentioned.
+    """
+    if by_id := await session.get(Restaurant, ref.strip().upper()):
+        return by_id
+    in_city = list(await session.scalars(select(Restaurant).where(Restaurant.city == user.city)))
+    wanted = " ".join(ref.lower().split())
+    for r in in_city:
+        if r.name.lower() == wanted:
+            return r
+    similar = ", ".join(
+        f"{n.name} ({n.id}{'' if n.is_open else ', closed'})" for n in _similar_names(ref, in_city)
+    )
+    hint = f" Similar names: {similar}. Ask the user which one they meant." if similar else ""
+    raise DomainError(
+        "RESTAURANT_NOT_FOUND", f"No restaurant called {ref!r} in {user.city}.{hint}", 404
+    )
 
 
 async def get_dish(session: AsyncSession, dish_id: str) -> Dish:
@@ -303,7 +318,7 @@ async def get_dish(session: AsyncSession, dish_id: str) -> Dish:
 
 
 async def menu(session: AsyncSession, user: User, restaurant_id: str) -> MenuResult:
-    restaurant = await get_restaurant(session, restaurant_id)
+    restaurant = await find_restaurant(session, user, restaurant_id)
     dishes = await session.scalars(
         select(Dish).where(Dish.restaurant_id == restaurant.id).order_by(Dish.id)
     )

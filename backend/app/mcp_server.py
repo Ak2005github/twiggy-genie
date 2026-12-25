@@ -134,7 +134,9 @@ async def search_restaurants(
 @mcp.tool(title="Get a menu", annotations=READ)
 async def get_menu(
     ctx: Context,
-    restaurant_id: Annotated[str, Field(description="Restaurant id such as R001", max_length=20)],
+    restaurant_id: Annotated[
+        str, Field(description="Restaurant id such as R001, or its exact name", max_length=60)
+    ],
 ) -> catalog.MenuResult:
     """The full menu of one restaurant.
 
