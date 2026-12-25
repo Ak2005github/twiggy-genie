@@ -13,7 +13,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from openai import APIStatusError, OpenAIError, RateLimitError
 
-from .agent import Event, Genie, Placed, Preview, ToolUsed
+from .agent import Event, Genie, Placed, Preview, Reply, ToolUsed
 from .llm import LLM
 
 
@@ -42,7 +42,7 @@ def show(event: Event) -> None:
         print("   ---------------------")
     elif isinstance(event, Placed):
         print(f"   [order {event.order['order_id']} is {event.order['status']}]")
-    else:
+    elif isinstance(event, Reply):
         print(f"\nGenie: {event.text}")
         print(
             f"   ({event.model_calls} model calls, "
@@ -59,7 +59,7 @@ def ignore_closed_connections(loop: asyncio.AbstractEventLoop, context: dict) ->
 async def chat(server: str, profile: dict, model: str | None) -> None:
     asyncio.get_running_loop().set_exception_handler(ignore_closed_connections)
     llm = LLM(
-        model=model,
+        models=[model] if model else None,
         on_wait=lambda s: print(f"   (rate limit reached, waiting {s:.0f} seconds)", flush=True),
     )
     async with httpx.AsyncClient(base_url=server, timeout=30) as api:
@@ -75,7 +75,7 @@ async def chat(server: str, profile: dict, model: str | None) -> None:
     ):
         genie = Genie(llm, mcp, describe(me))
         await genie.start()
-        print(f"Model: {llm.model}. You: {genie.profile}. Type 'quit' to stop.\n")
+        print(f"Model: {', '.join(llm.models)}. You: {genie.profile}. Type 'quit' to stop.\n")
         while True:
             text = (await asyncio.to_thread(input, "You: ")).strip()
             if text.lower() in ("quit", "exit"):

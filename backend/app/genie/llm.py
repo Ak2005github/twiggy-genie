@@ -1,7 +1,8 @@
-"""A thin wrapper over one OpenAI-compatible chat endpoint."""
+"""A thin wrapper over one OpenAI-compatible chat endpoint, with model fallback."""
 
 import asyncio
-from collections.abc import Callable
+import time
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
 from openai import AsyncOpenAI, BadRequestError, RateLimitError
@@ -25,15 +26,20 @@ class Completion:
     tool_calls: list[ToolCall] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+    model: str = ""
 
 
 class LLM:
-    """`on_wait` is told how many seconds a rate limit is about to cost, so a UI can say so."""
+    """Streams one answer at a time.
+
+    Rate limits are per model, so when the first model is limited the next one answers instead
+    of making the user wait. `on_wait` hears about a wait only when every model is limited.
+    """
 
     def __init__(
         self,
         client: AsyncOpenAI | None = None,
-        model: str | None = None,
+        models: list[str] | None = None,
         on_wait: Callable[[float], None] = lambda seconds: None,
     ):
         s = get_settings()
@@ -43,54 +49,91 @@ class LLM:
             client = AsyncOpenAI(
                 api_key=s.groq_api_key.get_secret_value(),
                 base_url=s.llm_base_url,
-                max_retries=0,  # retries happen in _send, where they can be reported
+                max_retries=0,  # retries happen in _open, where they can be reported
                 timeout=60,
             )
         self.client = client
-        self.model = model or s.llm_model
+        self.models = models or [m.strip() for m in s.llm_models.split(",") if m.strip()]
         self.on_wait = on_wait
+        self.waited = 0.0
         self.requests_left_today: str | None = None
+        self._free_at = dict.fromkeys(self.models, 0.0)
 
-    async def complete(self, messages: list[dict], tools: list[dict]) -> Completion:
-        params: dict = {"model": self.model, "messages": messages, "temperature": 0.2}
+    async def stream(
+        self, messages: list[dict], tools: list[dict]
+    ) -> AsyncIterator[str | Completion]:
+        """Yield pieces of text as they arrive, then the finished Completion."""
+        params: dict = {
+            "messages": messages,
+            "temperature": 0.2,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
         if tools:
             params["tools"] = tools
-        if "gpt-oss" in self.model:
-            # Picking a filter does not need long thinking, and thinking spends the token limit.
-            params["reasoning_effort"] = "low"
         try:
-            res = await self._send(params)
+            async for piece in self._read(params):
+                yield piece
         except BadRequestError as exc:
             # Groq answers 400 when the model writes a malformed tool call. A second try
             # usually works. Any other 400 is our own mistake and should be seen.
             if exc.code != "tool_use_failed":
                 raise
-            res = await self._send(params)
+            async for piece in self._read(params):
+                yield piece
 
-        message = res.choices[0].message
-        return Completion(
-            text=(message.content or "").strip(),
-            tool_calls=[
-                ToolCall(c.id, c.function.name, c.function.arguments)
-                for c in message.tool_calls or []
-            ],
-            input_tokens=res.usage.prompt_tokens if res.usage else 0,
-            output_tokens=res.usage.completion_tokens if res.usage else 0,
+    async def _read(self, params: dict) -> AsyncIterator[str | Completion]:
+        chunks, model = await self._open(params)
+        text: list[str] = []
+        calls: dict[int, ToolCall] = {}
+        usage = None
+        async for chunk in chunks:
+            usage = chunk.usage or usage
+            for choice in chunk.choices:
+                if choice.delta.content:
+                    text.append(choice.delta.content)
+                    yield choice.delta.content
+                for part in choice.delta.tool_calls or []:
+                    call = calls.setdefault(part.index, ToolCall("", "", ""))
+                    call.id = part.id or call.id
+                    if part.function:
+                        call.name += part.function.name or ""
+                        call.arguments += part.function.arguments or ""
+        yield Completion(
+            text="".join(text).strip(),
+            tool_calls=[calls[i] for i in sorted(calls)],
+            input_tokens=usage.prompt_tokens if usage else 0,
+            output_tokens=usage.completion_tokens if usage else 0,
+            model=model,
         )
 
-    async def _send(self, params: dict):
-        for attempt in range(4):
-            try:
-                raw = await self.client.chat.completions.with_raw_response.create(**params)
-            except RateLimitError as exc:
-                wait = _retry_after(exc)
-                if attempt == 3 or wait > LONGEST_WAIT:
-                    raise
+    async def _open(self, params: dict):
+        """Start a stream on the first model that is not rate limited."""
+        waits = 0
+        while True:
+            model = min(self.models, key=lambda m: max(self._free_at[m], time.monotonic()))
+            wait = self._free_at[model] - time.monotonic()
+            if wait > 0:
                 self.on_wait(wait)
+                self.waited += wait
+                waits += 1
                 await asyncio.sleep(wait)
+            extra = {}
+            if "gpt-oss" in model:
+                # Picking a filter does not need long thinking, and thinking spends tokens.
+                extra["reasoning_effort"] = "low"
+            try:
+                raw = await self.client.chat.completions.with_raw_response.create(
+                    model=model, **params, **extra
+                )
+            except RateLimitError as exc:
+                self._free_at[model] = time.monotonic() + _retry_after(exc)
+                soonest = min(self._free_at.values()) - time.monotonic()
+                if soonest > LONGEST_WAIT or waits >= 3:
+                    raise
             else:
                 self.requests_left_today = raw.headers.get("x-ratelimit-remaining-requests")
-                return raw.parse()
+                return raw.parse(), model
 
 
 def _retry_after(exc: RateLimitError) -> float:

@@ -33,7 +33,8 @@ class Settings(BaseSettings):
     # Any OpenAI-compatible provider works. Groq is the default.
     groq_api_key: SecretStr | None = None
     llm_base_url: str = "https://api.groq.com/openai/v1"
-    llm_model: str = "openai/gpt-oss-120b"
+    # In order of preference. Later ones step in when an earlier one is rate limited.
+    llm_models: str = "openai/gpt-oss-120b,openai/gpt-oss-20b"
 
 
 @lru_cache

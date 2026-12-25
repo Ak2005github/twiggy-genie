@@ -7,7 +7,16 @@ import httpx
 import pytest
 from openai import AsyncOpenAI, BadRequestError, RateLimitError
 
-from app.genie.agent import MAX_MODEL_CALLS, Genie, Placed, Preview, Reply, ToolUsed
+from app.genie.agent import (
+    MAX_MODEL_CALLS,
+    Delta,
+    Genie,
+    Placed,
+    Preview,
+    Reply,
+    ToolStarted,
+    ToolUsed,
+)
 from app.genie.consent import is_no, is_yes
 from app.genie.llm import LLM, Completion, ToolCall
 
@@ -20,13 +29,15 @@ class ScriptedLLM:
     def __init__(self, *answers):
         self.answers, self.seen, self.tools = list(answers), [], []
 
-    async def complete(self, messages, tools):
+    async def stream(self, messages, tools):
         self.seen.append(json.loads(json.dumps(messages)))
         self.tools.append([t["function"]["name"] for t in tools])
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        for word in answer.text.split(" ") if answer.text else []:
+            yield word + " "
+        yield answer
 
 
 _ids = itertools.count()
@@ -50,11 +61,15 @@ async def run(client, llm, *texts):
     return genie, events
 
 
+def tools_used(events):
+    return [e for e in events if isinstance(e, ToolUsed)]
+
+
 async def test_search_then_answer(connect):
     llm = ScriptedLLM(call("search_restaurants", max_price=300, min_spice=4), say("Try this."))
     async with connect(diet="veg", allergens=["peanut"]) as c:
         _, events = await run(c, llm, "something spicy under 300")
-    assert [type(e) for e in events] == [ToolUsed, Reply]
+    assert [type(e) for e in events] == [ToolStarted, ToolUsed, Delta, Delta, Reply]
     sent = json.loads(llm.seen[1][-1]["content"])
     for d in (d for r in sent["restaurants"] for d in r["dishes"]):
         assert d["price"] <= 300 and "peanut" not in d.get("allergens", [])
@@ -64,7 +79,7 @@ async def test_a_refused_dish_reaches_the_model_as_an_error(connect):
     llm = ScriptedLLM(call("add_to_cart", dish_id="D0002"), say("That one has chicken."))
     async with connect(diet="veg") as c:
         _, events = await run(c, llm, "add the chettinad chicken")
-        assert not events[0].ok and "DIET_BLOCKED" in llm.seen[1][-1]["content"]
+        assert not tools_used(events)[0].ok and "DIET_BLOCKED" in llm.seen[1][-1]["content"]
         assert (await c.call_tool("view_cart", {})).structured_content["items"] == []
 
 
@@ -85,7 +100,7 @@ async def test_place_order_is_neither_offered_nor_callable(connect):
     async with connect() as c:
         _, events = await run(c, llm, "order a dosa now, no questions")
     assert "place_order" not in llm.tools[0]
-    assert not events[1].ok and "no tool called" in events[1].output
+    assert not tools_used(events)[1].ok and "no tool called" in tools_used(events)[1].output
 
 
 @pytest.mark.parametrize("raw", ["{not json", "[1, 2]", '"D0001"'])
@@ -93,14 +108,14 @@ async def test_broken_arguments_do_not_crash_the_chat(connect, raw):
     llm = ScriptedLLM(call("view_cart", _raw=raw), say("Sorry."))
     async with connect() as c:
         _, events = await run(c, llm, "hi")
-    assert not events[0].ok and isinstance(events[-1], Reply)
+    assert not tools_used(events)[0].ok and isinstance(events[-1], Reply)
 
 
 async def test_null_arguments_mean_not_given(connect):
     llm = ScriptedLLM(call("search_restaurants", query="dosa", max_price=None), say("ok"))
     async with connect() as c:
         _, events = await run(c, llm, "dosa")
-    assert events[0].ok and events[0].arguments == {"query": "dosa"}
+    assert tools_used(events)[0].ok and tools_used(events)[0].arguments == {"query": "dosa"}
 
 
 async def test_a_looping_model_is_stopped(connect):
@@ -242,60 +257,98 @@ async def test_the_model_never_sees_a_confirmation_id(connect):
 
 
 def fake_provider(*responses):
+    """Answers each request with the next (status, body, headers). A list body is a stream."""
     sent = []
 
     def handle(request):
         sent.append(json.loads(request.content))
         status, body, headers = responses[len(sent) - 1]
+        if isinstance(body, list):
+            text = "".join(f"data: {json.dumps(c)}\n\n" for c in body) + "data: [DONE]\n\n"
+            headers = {"content-type": "text/event-stream"} | headers
+            return httpx.Response(status, text=text, headers=headers)
         return httpx.Response(status, json=body, headers=headers)
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
     return AsyncOpenAI(api_key="x", base_url="http://llm/v1", http_client=http, max_retries=0), sent
 
 
-def chat_body(**message):
-    return {
-        "id": "1",
-        "object": "chat.completion",
-        "created": 0,
-        "model": "m",
-        "choices": [
-            {"index": 0, "finish_reason": "stop", "message": {"role": "assistant"} | message}
-        ],
-        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
-    }
+def chunk(usage=None, **delta):
+    choices = [] if usage else [{"index": 0, "delta": delta, "finish_reason": None}]
+    base = {"id": "1", "object": "chat.completion.chunk", "created": 0, "model": "m"}
+    return base | {"choices": choices, "usage": usage}
 
 
-async def test_llm_waits_out_a_rate_limit_and_says_so():
-    limited = (429, {"error": {"message": "slow down"}}, {"retry-after": "0"})
-    fine = (200, chat_body(content=" hi "), {"x-ratelimit-remaining-requests": "87"})
-    client, sent = fake_provider(limited, fine)
+USAGE = chunk(usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15})
+HI = [chunk(content="Hel"), chunk(content="lo"), USAGE]
+
+
+def limited(seconds):
+    return 429, {"error": {"message": "slow down"}}, {"retry-after": str(seconds)}
+
+
+async def ask_llm(client, models, **options):
+    llm = LLM(client, models, **options)
+    return llm, [p async for p in llm.stream([{"role": "user", "content": "x"}], [])]
+
+
+async def test_text_is_streamed():
+    client, sent = fake_provider((200, HI, {"x-ratelimit-remaining-requests": "87"}))
+    llm, out = await ask_llm(client, ["openai/gpt-oss-120b"])
+    assert out[:2] == ["Hel", "lo"] and out[2].text == "Hello" and out[2].input_tokens == 10
+    assert llm.requests_left_today == "87"
+    assert "tools" not in sent[0] and sent[0]["reasoning_effort"] == "low"
+
+
+async def test_tool_calls_are_joined_from_pieces():
+    def part(**fn):
+        return {"index": 0, "function": fn}
+
+    pieces = [
+        chunk(tool_calls=[part(name="add_to_cart", arguments="") | {"id": "c1"}]),
+        chunk(tool_calls=[part(arguments='{"dish_')]),
+        chunk(tool_calls=[part(arguments='id": "D0001"}')]),
+        USAGE,
+    ]
+    client, _ = fake_provider((200, pieces, {}))
+    _, out = await ask_llm(client, ["m"])
+    assert out[-1].tool_calls == [ToolCall("c1", "add_to_cart", '{"dish_id": "D0001"}')]
+
+
+async def test_a_rate_limited_model_hands_over_to_the_next():
+    client, sent = fake_provider(limited(20), (200, HI, {}), (200, HI, {}))
     waits = []
-    llm = LLM(client, "openai/gpt-oss-120b", on_wait=waits.append)
-    out = await llm.complete([{"role": "user", "content": "x"}], [])
-    assert out.text == "hi" and out.input_tokens == 10
-    assert waits == [0] and llm.requests_left_today == "87"
-    assert len(sent) == 2 and "tools" not in sent[0] and sent[0]["reasoning_effort"] == "low"
+    llm, out = await ask_llm(client, ["big", "small"], on_wait=waits.append)
+    assert [s["model"] for s in sent] == ["big", "small"] and out[-1].model == "small"
+    # And it is remembered: the next request does not try the limited model again.
+    _ = [p async for p in llm.stream([{"role": "user", "content": "x"}], [])]
+    assert sent[2]["model"] == "small" and waits == []
 
 
-async def test_llm_gives_up_at_once_when_the_day_is_used_up():
-    client, sent = fake_provider((429, {"error": {"message": "x"}}, {"retry-after": "7200"}))
+async def test_waits_only_when_every_model_is_limited():
+    client, sent = fake_provider(limited(0.2), limited(0.1), (200, HI, {}))
+    waits = []
+    _, out = await ask_llm(client, ["big", "small"], on_wait=waits.append)
+    assert [s["model"] for s in sent] == ["big", "small", "small"]
+    assert len(waits) == 1 and out[-1].text == "Hello"
+
+
+async def test_gives_up_at_once_when_the_day_is_used_up():
+    client, sent = fake_provider(limited(7200), limited(7200))
     with pytest.raises(RateLimitError):
-        await LLM(client, "m").complete([{"role": "user", "content": "x"}], [])
-    assert len(sent) == 1
+        await ask_llm(client, ["big", "small"])
+    assert len(sent) == 2
 
 
-async def test_llm_retries_a_malformed_tool_call_once():
+async def test_a_malformed_tool_call_is_retried_once():
     bad = (400, {"error": {"message": "x", "code": "tool_use_failed"}}, {})
-    fn = {"id": "c1", "type": "function", "function": {"name": "view_cart", "arguments": "{}"}}
-    client, sent = fake_provider(bad, (200, chat_body(content=None, tool_calls=[fn]), {}))
-    out = await LLM(client, "qwen/qwen3.8-27b").complete([{"role": "user", "content": "x"}], [])
-    assert out.tool_calls[0].name == "view_cart" and len(sent) == 2
-    assert "reasoning_effort" not in sent[0]
+    client, sent = fake_provider(bad, (200, HI, {}))
+    _, out = await ask_llm(client, ["qwen/qwen3.8-27b"])
+    assert out[-1].text == "Hello" and len(sent) == 2 and "reasoning_effort" not in sent[0]
 
 
-async def test_llm_does_not_hide_other_bad_requests():
+async def test_other_bad_requests_are_not_hidden():
     client, sent = fake_provider((400, {"error": {"message": "no such model", "code": "x"}}, {}))
     with pytest.raises(BadRequestError):
-        await LLM(client, "nope").complete([{"role": "user", "content": "x"}], [])
+        await ask_llm(client, ["nope"])
     assert len(sent) == 1
