@@ -60,7 +60,20 @@ A language model is good at understanding "something spicy, not too heavy" and u
 - **A name that does not exist**: similar names and a question, never a silent swap.
 - **Money**: always asks, in code.
 
-The first four are in the prompt, because they are judgement. The last is code, because it is a rule. Which of the prompt rules hold in practice is what the evals measure.
+The first four are in the prompt, because they are judgement. The last is code, because it is a rule. The evals measure how well the prompt part holds.
+
+## What code does around the model
+
+Each of these replaced a prompt instruction that a model had ignored in an eval run ([docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)).
+
+| Rule | Where |
+|---|---|
+| Dishes, prices and times the user sees come from the server, as a numbered list. The model only adds a sentence. | `Dishes` in `genie/agent.py` |
+| A reply with a price that no tool returned is taken back, and the model must search first. | `_made_up` |
+| "No peanuts" or "under 300" said in the chat is read by code and enforced on search, cart and preview. | `genie/spoken.py` |
+| A swap adds the new dish before it removes the old one. | `instead_of` |
+| The same failing call twice ends the turn. | `_think` |
+| When a model is rate limited, the next one answers. | `genie/llm.py` |
 
 ## Prompt injection
 
