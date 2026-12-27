@@ -71,6 +71,7 @@ Each of these replaced a prompt instruction that a model had ignored in an eval 
 | Dishes, prices and times the user sees come from the server, as a numbered list. The model only adds a sentence. | `Dishes` in `genie/agent.py` |
 | A reply with a price that no tool returned is taken back, and the model must search first. | `_made_up` |
 | "No peanuts" or "under 300" said in the chat is read by code and enforced on search, cart and preview. | `genie/spoken.py` |
+| A dish is added only after a message that asks for one, so "peanuts are fine too" leads to more options and not to a bill. | `genie/choice.py` |
 | A swap adds the new dish before it removes the old one. | `instead_of` |
 | The same failing call twice ends the turn. | `_think` |
 | When a model is rate limited, the next one answers. | `genie/llm.py` |

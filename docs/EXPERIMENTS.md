@@ -60,6 +60,20 @@ The sample intents are single messages, so four conversations were added: "make 
 | b | 2 of 4 | It searched for "teekha" as if it were a dish. Common Hindi words now work as filters. The swap case never said which of five restaurants it meant, so asking was right, and the case was corrected. |
 | c | 2 of 2 | The two that had failed. |
 
+## 7. A real chat that went to the bill too early
+
+First message: "timepass khana hai, lite hona chahiye shaam ke hisab se". Second message: "peanut bhi chalega and price ka koi cap nhi hai". That only loosens the search, but Genie put a dish on the bill and showed the order preview. None of the evals had caught it, because every scripted user in them wanted to order.
+
+| Seen | Changed |
+|---|---|
+| Loosening a limit was taken as an order. | Code adds a dish only after a message that asks for one: an order word, a number, or the dish's name (`genie/choice.py`). |
+| The peanut remark was ignored, although the profile has a peanut allergy. | The dish stays blocked, and Genie says why and where to change it. |
+| Hinglish was answered in English. | Code detects the language, tells the model, and uses it for its own sentences. |
+| "Up to ₹500" was added from the profile's budget. | The budget no longer limits a search. |
+| Four of five options were Idli Sambar. | Lists start with different kinds of dishes, and "More options" never repeats one. |
+
+The chat is now a follow-up case. It passed on gpt-oss-20b and qwen3.8-27b. Reading those runs led to two more fixes: Qwen had searched with no filter at all, and had not mentioned the allergy.
+
 ## Not settled yet
 
 - The full 25 have not been repeated on gpt-oss-120b since the fixes, because of the daily limit. Section 5 covers only the 7 that needed them.
