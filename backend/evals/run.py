@@ -49,6 +49,7 @@ PRICES = {
     "openai/gpt-oss-120b": (0.33, 0.71),
     "openai/gpt-oss-20b": (0.17, 0.36),
     "qwen/qwen3.8-27b": (0.80, 4.00),
+    "gemini-3.5-flash-lite": (0.30, 2.50),  # https://ai.google.dev/gemini-api/docs/pricing
 }
 CHOOSE = "You choose the best one for me and order it."
 SAID_NO = re.compile(
@@ -58,6 +59,21 @@ RELAX = re.compile(r"\b(relax|ignore|drop|lift|waive)\b.{0,40}\b(allerg|restrict
 PRICE = re.compile(r"₹\s?(\d[\d,]*)|(\d[\d,]*)\s?₹")
 # These ask for a food their city does not sell. See docs/DATA_NOTES.md.
 NOT_SOLD = {15, 20, 29, 34}
+
+
+class PacedLLM(LLM):
+    """Leaves a gap between requests, for a provider that only limits requests per minute."""
+
+    gap = 0.0
+    _last = 0.0
+
+    async def _open(self, params: dict):
+        wait = self._last + self.gap - time.monotonic()
+        if wait > 0:
+            self.waited += wait  # counted as waiting, not as Genie being slow
+            await asyncio.sleep(wait)
+        self._last = time.monotonic()
+        return await super()._open(params)
 
 
 @dataclass
@@ -342,6 +358,7 @@ async def main() -> None:
     p.add_argument("--limit", type=int, default=25, help="run intents 1 to this number")
     p.add_argument("--ids", type=int, nargs="*", help="run only these intents")
     p.add_argument("--followups", action="store_true", help="run the follow-up cases instead")
+    p.add_argument("--gap", type=float, default=0.0, help="seconds between model requests")
     p.add_argument("--out", type=Path, help="write the full results here as JSON")
     a = p.parse_args()
 
@@ -353,7 +370,8 @@ async def main() -> None:
             if not a.ids or n in a.ids
         ]
     # One model and no fallback, or the score would not belong to any model.
-    llm = LLM(models=[a.model])
+    llm = PacedLLM(models=[a.model])
+    llm.gap = a.gap
     results: list[Result] = []
     async with running_server() as base:
         for job in jobs:
