@@ -245,7 +245,7 @@ export function Home({ me, setMe }: { me: Profile; setMe: (me: Profile | null) =
         aria-expanded={billOpen}
         onClick={() => setBillOpen(!billOpen)}
       >
-        {billOpen ? "Hide bill" : `Bill: ${count} items, ${rupees(cart?.total ?? 0)}`}
+        {billOpen ? "Hide bill" : `Bill: ${count} ${count === 1 ? "item" : "items"}, ${rupees(cart?.total ?? 0)}`}
       </button>
       <aside className={billOpen ? "side open" : "side"} aria-label="Your bill">
         {cart && cart.items.length > 0 ? (
