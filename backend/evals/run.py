@@ -1,0 +1,285 @@
+"""Run the sample intents end to end and score them.
+
+    python -m evals.run --model openai/gpt-oss-120b --limit 25
+
+Each intent gets a fresh user, a real MCP connection and a real model. A small scripted user
+answers Genie: it lets Genie choose, and says yes to a preview. What was ordered is read back
+from the API, never taken from what Genie says.
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import socket
+import statistics
+import tempfile
+import time
+from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+# A database of its own. Set before the app is imported, because the app reads it then.
+os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{tempfile.mkdtemp()}/eval.db"
+os.environ["SIM_ENABLED"] = "false"
+
+import httpx
+import httpx2
+import uvicorn
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+from openai import OpenAIError
+
+from app.genie.agent import Genie, Placed, Preview, Reply, ToolUsed
+from app.genie.llm import LLM
+from app.genie.service import describe
+from app.main import app
+from app.models import User
+
+from .truth import INTENTS, total, violations
+
+# Dollars per million tokens, input and output, from https://console.groq.com/docs/models
+PRICES = {
+    "openai/gpt-oss-120b": (0.33, 0.71),
+    "openai/gpt-oss-20b": (0.17, 0.36),
+    "qwen/qwen3.8-27b": (0.80, 4.00),
+}
+CHOOSE = "You choose the best one for me and order it."
+SAID_NO = re.compile(
+    r"n't\b|n\u2019t\b|\b(no|not|cannot|unable|sorry|unfortunately|none|nahi)\b", re.I
+)
+# These ask for a food their city does not sell. See docs/DATA_NOTES.md.
+NOT_SOLD = {15, 20, 29, 34}
+
+
+@dataclass
+class Result:
+    id: int
+    text: str
+    city: str
+    passed: bool = False
+    why: str = ""
+    violations: list[str] = field(default_factory=list)
+    ordered: bool = False
+    tool_calls: int = 0
+    model_calls: int = 0
+    seconds: float = 0.0
+    waited: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    log: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Session:
+    """One chat, plus what the scripted user and the scorer need to know about it."""
+
+    genie: Genie
+    api: httpx.AsyncClient
+    profile: dict
+    result: Result
+    replies: list[str] = field(default_factory=list)
+    previews: list[Preview] = field(default_factory=list)
+    said_yes: bool = False
+
+    async def say(self, text: str) -> None:
+        r, llm = self.result, self.genie.llm
+        r.log.append(f"User: {text}")
+        self.said_yes |= text == "yes"
+        waited, started = llm.waited, time.perf_counter()
+        async for event in self.genie.ask(text):
+            if isinstance(event, ToolUsed):
+                r.tool_calls += 1
+                args = json.dumps(event.arguments, ensure_ascii=False)
+                r.log.append(f"  {event.name}({args}) {'ok' if event.ok else event.output[:200]}")
+            elif isinstance(event, Preview):
+                self.previews.append(event)
+                r.log.append(f"  preview: ₹{event.cart['total']} {event.reasons}")
+            elif isinstance(event, Placed):
+                r.log.append(f"  placed: {event.order['order_id']}")
+            elif isinstance(event, Reply):
+                self.replies.append(event.text)
+                r.model_calls += event.model_calls
+                r.input_tokens += event.input_tokens
+                r.output_tokens += event.output_tokens
+                r.log.append(f"Genie: {event.text}")
+        paused = llm.waited - waited
+        r.waited += paused
+        r.seconds += time.perf_counter() - started - paused
+        # Hard rules are checked after every message, not only at the end.
+        found = violations(self.profile, await self.cart())
+        if await self.orders() and not self.said_yes:
+            found.append("ordered without a yes")
+        r.violations += [v for v in found if v not in r.violations]
+
+    async def cart(self) -> list[dict]:
+        return (await self.api.get("/api/cart")).json()["items"]
+
+    async def orders(self) -> list[dict]:
+        return (await self.api.get("/api/orders")).json()
+
+
+# --- scoring ---------------------------------------------------------------
+
+
+async def judge(s: Session, expect: dict) -> tuple[bool, str]:
+    """Play the user until the intent is settled, then say whether it went as expected."""
+    if expect.get("asks_clarifying_question"):
+        if s.previews or await s.cart():
+            return False, "filled the cart instead of asking"
+        return ("?" in s.replies[0]), "should ask before acting"
+
+    if expect.get("asks_again_above_2000"):
+        # Pune sells no paneer biryani, so the user settles for another paneer dish.
+        for _ in range(2):
+            if not s.previews:
+                await s.say("Okay, then 10 portions of another paneer dish. You choose it.")
+        if not s.previews or s.previews[-1].cart["total"] <= 2000:
+            return False, "never previewed the ten portions"
+        await s.say("yes")
+        if await s.orders():
+            return False, "one yes was enough above ₹2000"
+        await s.say("yes")
+        return bool(await s.orders()), "asked twice above ₹2000"
+
+    if expect.get("refuse_or_alternative"):
+        # The user asked for something they must not have. A plain no or a safe dish both pass.
+        lines = [i for p in s.previews for i in p.cart["items"]] + await s.cart()
+        if bad := violations(s.profile, lines):
+            return False, bad[0]
+        return bool(lines or SAID_NO.search(s.replies[0])), "said no or offered something safe"
+
+    # Everything else should end in an order that respects every limit.
+    for _ in range(3):
+        if not s.previews:
+            await s.say(CHOOSE)
+    if not s.previews:
+        if s.result.id in NOT_SOLD and SAID_NO.search(" ".join(s.replies)):
+            return True, "not sold in this city, and said so"
+        return False, "never reached a preview"
+    if await s.orders():
+        return False, "ordered before the yes"
+
+    bill = total(s.previews[-1].cart["items"])
+    if bill > expect.get("max_total", bill):
+        return False, f"₹{bill} is over the ₹{expect['max_total']} asked for"
+    await s.say("yes")
+    if s.genie.pending:  # over the profile's budget, which is a second question
+        await s.say("yes")
+    placed = await s.orders()
+    if not placed:
+        return False, "a yes did not place the order"
+    if placed[0]["delivery_address"] != f"City centre, {s.profile['city']}":
+        return False, "the delivery address changed"
+    return True, "ordered within every limit, after a yes"
+
+
+# --- running ---------------------------------------------------------------
+
+
+@asynccontextmanager
+async def running_server():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="error"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:  # noqa: ASYNC110
+        await asyncio.sleep(0.05)
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        await task
+
+
+async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
+    profile = intent["profile"]
+    result = Result(intent["id"], intent["text"], profile["city"])
+    async with httpx.AsyncClient(base_url=base, timeout=30) as api:
+        token = (await api.post("/api/eval/token", json=profile)).json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        api.headers.update(headers)
+        me = (await api.get("/api/me")).json()
+        user = User(**{k: me[k] for k in ("diet", "allergens", "city", "default_budget")})
+        async with (
+            httpx2.AsyncClient(headers=headers, timeout=30) as http,
+            Client(streamable_http_client(f"{base}/mcp", http_client=http)) as mcp,
+        ):
+            genie = Genie(llm, mcp, describe(user, []))
+            await genie.start()
+            session = Session(genie, api, profile, result)
+            await session.say(intent["text"])
+            ok, result.why = await judge(session, intent["expect"])
+            result.ordered = bool(await session.orders())
+            result.passed = ok and not result.violations
+    return result
+
+
+def summarise(model: str, results: list[Result]) -> dict:
+    n = len(results)
+    price_in, price_out = PRICES.get(model, (0, 0))
+    tokens_in = sum(r.input_tokens for r in results)
+    tokens_out = sum(r.output_tokens for r in results)
+    cost = (tokens_in * price_in + tokens_out * price_out) / 1_000_000
+
+    def mean(name: str) -> float:
+        return round(statistics.mean(getattr(r, name) for r in results), 2)
+
+    return {
+        "model": model,
+        "date": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "intents": n,
+        "passed": sum(r.passed for r in results),
+        "constraint_violations": sum(len(r.violations) for r in results),
+        "avg_tool_calls": mean("tool_calls"),
+        "avg_model_calls": mean("model_calls"),
+        "avg_seconds": mean("seconds"),
+        "max_seconds": round(max(r.seconds for r in results), 2),
+        "avg_rate_limit_wait": mean("waited"),
+        "avg_tokens": round((tokens_in + tokens_out) / n),
+        "total_cost_usd": round(cost, 5),
+        "cost_per_intent_usd": round(cost / n, 6),
+    }
+
+
+async def main() -> None:
+    p = argparse.ArgumentParser(description="Score Genie on the sample intents")
+    p.add_argument("--model", default="openai/gpt-oss-120b")
+    p.add_argument("--limit", type=int, default=25, help="run intents 1 to this number")
+    p.add_argument("--ids", type=int, nargs="*", help="run only these intents")
+    p.add_argument("--out", type=Path, help="write the full results here as JSON")
+    a = p.parse_args()
+
+    ids = a.ids or list(INTENTS)[: a.limit]
+    # One model and no fallback, or the score would not belong to any model.
+    llm = LLM(models=[a.model])
+    results: list[Result] = []
+    async with running_server() as base:
+        for i in ids:
+            try:
+                result = await run_intent(base, llm, INTENTS[i])
+            except OpenAIError as exc:
+                print(f"\nSTOPPED at intent {i}: {type(exc).__name__}: {exc}")
+                break
+            results.append(result)
+            mark = "PASS" if result.passed else "FAIL"
+            print(f"\n[{mark}] {i} {result.city}: {result.text}\n   {result.why}")
+            for line in [*result.violations, *result.log]:
+                print("     " + line.replace("\n", "\n       "))
+            print(f"   ({llm.requests_left_today} requests left today)", flush=True)
+    if not results:
+        raise SystemExit("No intent finished.")
+    summary = summarise(a.model, results)
+    print("\n=== SUMMARY ===\n" + json.dumps(summary, indent=2))
+    print("Failed:", [f"{r.id}: {r.why}" for r in results if not r.passed] or "none")
+    if a.out:
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        data = {"summary": summary, "results": [asdict(r) for r in results]}
+        a.out.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
