@@ -111,14 +111,10 @@ class LLM:
                 self.waited += wait
                 waits += 1
                 await asyncio.sleep(wait)
-            extra = {}
-            if "gpt-oss" in model:
-                # Picking a filter does not need long thinking, and thinking spends tokens.
-                extra["reasoning_effort"] = "low"
             try:
                 client = self._clients[model]
                 raw = await client.chat.completions.with_raw_response.create(
-                    model=model, **params, **extra
+                    model=model, **params, **_reasoning(model)
                 )
             except RateLimitError as exc:
                 self._free_at[model] = time.monotonic() + _retry_after(exc)
@@ -128,6 +124,15 @@ class LLM:
             else:
                 self.requests_left_today = raw.headers.get("x-ratelimit-remaining-requests")
                 return raw.parse(), model
+
+
+def _reasoning(model: str) -> dict:
+    """Picking a filter does not need long thinking, and thinking spends the token quota."""
+    if "gpt-oss" in model:
+        return {"reasoning_effort": "low"}
+    if "qwen" in model:  # otherwise its thinking appears in the reply, in <think> tags
+        return {"reasoning_effort": "none"}
+    return {}
 
 
 def _split(names: str) -> list[str]:

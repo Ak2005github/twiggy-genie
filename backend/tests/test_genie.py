@@ -486,7 +486,7 @@ MALFORMED = [
 async def test_a_malformed_tool_call_is_tried_again(bad):
     client, sent = fake_provider(bad, (200, HI, {}))
     _, out = await ask_llm(client, ["qwen/qwen3.8-27b"])
-    assert out[-1].text == "Hello" and len(sent) == 2 and "reasoning_effort" not in sent[0]
+    assert out[-1].text == "Hello" and len(sent) == 2 and sent[0]["reasoning_effort"] == "none"
 
 
 async def test_malformed_tool_calls_do_not_loop_forever():
