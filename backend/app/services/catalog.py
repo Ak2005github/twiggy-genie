@@ -120,7 +120,8 @@ _FILLER = {"a", "an", "and", "any", "dish", "dishes", "food", "for", "from", "i"
 def _words(text: str) -> list[str]:
     # "biryanis" and "biryani" should meet.
     return [
-        w.removesuffix("s") if len(w) > 3 else w for w in re.findall(r"[a-z0-9]+", text.lower())
+        w.removesuffix("s") if len(w) > 3 and not w.endswith("ss") else w
+        for w in re.findall(r"[a-z0-9]+", text.lower())
     ]
 
 
