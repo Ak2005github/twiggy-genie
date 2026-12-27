@@ -37,3 +37,18 @@ jobs:
         run: pytest -q
         env:
           TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/twiggy_test
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t twiggy .
+      - name: The image starts, serves the site and answers the test contract
+        run: |
+          docker run -d --name twiggy -p 8000:8000 -e PORT=8000 twiggy
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS localhost:8000/api/health
+          curl -fsS localhost:8000/ | grep -q "Twiggy Genie"
+          curl -fsS -X POST localhost:8000/api/eval/token -H "Content-Type: application/json" \
+            -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' | grep -q token
+      - if: failure()
+        run: docker logs twiggy

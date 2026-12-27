@@ -1,0 +1,15 @@
+# Render Blueprint. Render asks for the two secrets when the service is created.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
