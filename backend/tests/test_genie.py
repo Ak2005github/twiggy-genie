@@ -160,7 +160,8 @@ async def test_only_the_latest_search_stays_in_the_history(connect):
 @pytest.mark.parametrize(
     "text",
     ["yes", "Yes!", "y", "yes please", "ok", "Okay, go ahead", "place the order", "confirm",
-     "haan", "haan ji", "theek hai", "kar do", "yes, place it now please", "do it"],
+     "haan", "haan ji", "theek hai", "kar do", "yes, place it now please", "do it",
+     "हाँ", "हाँ जी, कर दो", "ठीक है।"],
 )  # fmt: skip
 def test_plain_yes(text):
     assert is_yes(text) and not is_no(text)
@@ -170,13 +171,16 @@ def test_plain_yes(text):
     "text",
     ["", "yes but make it two", "yes 2", "no", "not yet", "don't order", "do not place it",
      "yes no wait", "is it spicy?", "ok what about dessert", "order", "go", "it",
-     "yesterday's order", "haan lekin paneer hatao", "place it at 221B Baker Street"],
+     "yesterday's order", "haan lekin paneer hatao", "हाँ लेकिन दो", "नहीं", "yes/no",
+     "ji nahi", "place it at 221B Baker Street"],
 )  # fmt: skip
 def test_not_a_plain_yes(text):
     assert not is_yes(text)
 
 
-@pytest.mark.parametrize("text", ["no", "Nope", "no thanks", "cancel it", "nahi", "don\u2019t"])
+@pytest.mark.parametrize(
+    "text", ["no", "Nope", "no thanks", "cancel it", "nahi", "नहीं", "don\u2019t"]
+)
 def test_plain_no(text):
     assert is_no(text) and not is_yes(text)
 

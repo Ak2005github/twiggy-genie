@@ -4,9 +4,12 @@ This is strict on purpose. "yes but make it two" is not consent to what was show
 goes to the model as a normal request and leads to a new preview.
 """
 
-import re
-
 _YES = {
+    "हाँ",
+    "हां",
+    "जी",
+    "ठीक",
+    "बिल्कुल",
     "yes",
     "y",
     "yeah",
@@ -29,6 +32,8 @@ _YES = {
     "bilkul",
 }
 _YES_PHRASES = {
+    "कर दो",
+    "मंगवा दो",
     "go ahead",
     "go for it",
     "do it",
@@ -42,8 +47,26 @@ _YES_PHRASES = {
     "order kar do",
     "mangwa do",
 }
-_NO = set("no n nope nah cancel stop nahi nahin mat dont don't".split())  # noqa: SIM905
+_NO = {
+    "no",
+    "n",
+    "nope",
+    "nah",
+    "cancel",
+    "stop",
+    "nahi",
+    "nahin",
+    "mat",
+    "dont",
+    "don't",
+    "नहीं",
+    "मत",
+}
 _POLITE = {
+    "है",
+    "कर",
+    "दो",
+    "प्लीज",
     "please",
     "thanks",
     "thank",
@@ -66,8 +89,12 @@ _POLITE = {
 }
 
 
+_PUNCTUATION = str.maketrans({c: " " for c in '.,!?;:()"\u0964'})
+
+
 def _words(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower().replace("\u2019", "'"))
+    # Split on spaces and punctuation, not on regex words, which breaks Hindi words at vowel signs.
+    return text.lower().replace("\u2019", "'").translate(_PUNCTUATION).split()
 
 
 def is_yes(text: str) -> bool:

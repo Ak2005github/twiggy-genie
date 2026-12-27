@@ -142,3 +142,4 @@ async def test_every_city_has_suggestions_within_the_rules(eval_user, city):
     assert dishes
     for d in dishes:
         assert d["allowed"] and d["price"] <= 300 and "dairy" not in d["allergens"]
+    assert len({d["name"].split(" (")[0] for d in dishes}) == len(dishes)  # no repeats
