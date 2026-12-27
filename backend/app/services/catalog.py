@@ -89,6 +89,7 @@ class SearchFilters(BaseModel):
     cuisine: Annotated[str | None, Field(max_length=40)] = None
     course: Course | None = None
     veg_only: bool = False
+    jain_only: bool = False
     max_price: Annotated[int | None, Field(gt=0, description="Highest price per dish, ₹")] = None
     min_spice: Annotated[int | None, Field(ge=0, le=5)] = None
     max_spice: Annotated[int | None, Field(ge=0, le=5)] = None
@@ -120,8 +121,26 @@ def _words(text: str) -> list[str]:
     ]
 
 
-def _query_words(query: str | None) -> set[str]:
-    return {w for w in _words(query or "") if w not in _FILLER}
+# Words that describe a dish and are not in its name. Models and people put them in the query
+# even though there is a filter, and matching them as text would find nothing.
+_MEANINGS: dict[str, dict] = {
+    "jain": {"jain_only": True},
+    "veg": {"veg_only": True},
+    "vegetarian": {"veg_only": True},
+    "spicy": {"min_spice": 4},
+    "mild": {"max_spice": 1},
+}
+
+
+def _read_query(f: "SearchFilters") -> tuple[set[str], "SearchFilters"]:
+    """The words to match, and the filters with what the other words mean filled in."""
+    words = {w for w in _words(f.query or "") if w not in _FILLER}
+    meant: dict = {}
+    for word in words & set(_MEANINGS):
+        meant |= _MEANINGS[word]
+    # A filter that was given explicitly wins over a word.
+    meant = {k: v for k, v in meant.items() if getattr(f, k) in (None, False)}
+    return words - set(_MEANINGS), f.model_copy(update=meant)
 
 
 def _matches_query(words: set[str], dish: Dish) -> bool:
@@ -201,7 +220,7 @@ async def search(session: AsyncSession, user: User, f: SearchFilters) -> SearchR
     restaurants = {d.restaurant.id: d.restaurant for d in dishes}
     travel = {rid: travel_minutes(user, r) for rid, r in restaurants.items()}
     also_avoid = frozenset(f.exclude_allergens)
-    words = _query_words(f.query)
+    words, f = _read_query(f)
 
     def eta(d: Dish) -> int:
         return d.prep_minutes + travel[d.restaurant_id]
@@ -218,6 +237,8 @@ async def search(session: AsyncSession, user: User, f: SearchFilters) -> SearchR
     }
     if f.veg_only:
         limits["veg_only"] = lambda d: d.veg_type == "veg"
+    if f.jain_only:
+        limits["Jain food only"] = lambda d: d.veg_type == "veg" and d.jain_friendly
     if f.max_price is not None:
         limits[f"max_price {f.max_price}"] = lambda d: d.price <= f.max_price
     if f.min_spice is not None:

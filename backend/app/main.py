@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
@@ -13,6 +14,9 @@ from .errors import DomainError
 from .mcp_server import mcp_app, mcp_gate
 from .routers import auth, cart, catalog, genie, groups, orders
 from .seed import init_db
+
+for name in ("httpx", "httpx2"):  # one line per tool call and model call is only noise
+    logging.getLogger(name).setLevel(logging.WARNING)
 
 
 @asynccontextmanager

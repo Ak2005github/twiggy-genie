@@ -156,3 +156,24 @@ async def test_menu_by_a_name_that_does_not_exist_lists_similar_ones(eval_user):
     res = await (await eval_user()).get("/api/restaurants/Spice House 7/menu")
     assert res.status_code == 404
     assert "Dosa Junction 7 (R007)" in res.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("query", "ok"),
+    [
+        ("jain", lambda d: d["jain_friendly"]),
+        ("jain food", lambda d: d["jain_friendly"]),
+        ("spicy paneer", lambda d: d["spice_level"] >= 4 and "Paneer" in d["name"]),
+        ("vegetarian", lambda d: d["veg_type"] == "veg"),
+        ("mild veg", lambda d: d["veg_type"] == "veg" and d["spice_level"] <= 1),
+    ],
+)
+async def test_describing_words_in_the_query_become_filters(eval_user, query, ok):
+    """In the first eval run a model searched for "Jain" and was told Mumbai has none."""
+    found = dishes_in(await search(await eval_user(city="Mumbai"), query=query))
+    assert found and all(ok(d) for d in found)
+
+
+async def test_an_explicit_filter_wins_over_a_word(eval_user):
+    found = dishes_in(await search(await eval_user(), query="spicy", min_spice=2))
+    assert any(d["spice_level"] < 4 for d in found)

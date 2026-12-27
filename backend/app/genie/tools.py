@@ -9,10 +9,28 @@ from typing import Any
 
 from mcp_types import CallToolResult, Tool
 
+# Small models write broken JSON for a tool without parameters, which Groq then refuses. In the
+# first eval run this was behind 5 of 7 failures. One parameter to fill in avoids it.
+PLACEHOLDER = {"go": {"type": "boolean", "description": "Always true"}}
+
+# Genie's own addition to add_to_cart. Code then calls preview_order, which saves a model call.
+ORDER_NOW = {
+    "type": ["boolean", "null"],
+    "description": "True if the user asked you to order. The app then shows the order preview",
+}
+
 
 def to_llm_tool(tool: Tool) -> dict:
     schema = tool.input_schema
     required = schema.get("required", [])
+    properties = {
+        name: _property(prop, optional=name not in required)
+        for name, prop in schema.get("properties", {}).items()
+    }
+    if tool.name == "add_to_cart":
+        properties["order_now"] = ORDER_NOW
+    if not properties:
+        properties, required = PLACEHOLDER, list(PLACEHOLDER)
     return {
         "type": "function",
         "function": {
@@ -20,10 +38,7 @@ def to_llm_tool(tool: Tool) -> dict:
             "description": " ".join((tool.description or "").split()),
             "parameters": {
                 "type": "object",
-                "properties": {
-                    name: _property(prop, optional=name not in required)
-                    for name, prop in schema.get("properties", {}).items()
-                },
+                "properties": properties,
                 "required": required,
             },
         },
@@ -54,6 +69,7 @@ def parse_arguments(raw: str) -> dict[str, Any]:
 
 _DISH = ("id", "name", "price", "veg_type", "spice_level", "allergens", "rating", "eta_minutes")
 _RESTAURANT = ("id", "name", "cuisine", "rating")
+SAFE = "Every dish here already fits this user's diet (including Jain) and allergies."
 
 
 def _pick(source: dict, keys: tuple[str, ...]) -> dict:
@@ -71,6 +87,7 @@ def result_for_llm(name: str, result: CallToolResult) -> str:
                 for r in data["restaurants"]
             ],
             "total_restaurants": data["total_restaurants"],
+            "note": SAFE,
         }
     elif name == "get_menu":
         # The model never sees a dish this user cannot have, so it cannot suggest one.
@@ -78,6 +95,7 @@ def result_for_llm(name: str, result: CallToolResult) -> str:
             "restaurant": _pick(data["restaurant"], (*_RESTAURANT, "is_open")),
             "dishes": [_pick(d, _DISH) for d in data["dishes"] if d["allowed"]],
             "hidden_because_of_diet_or_allergens": data["blocked_count"],
+            "note": SAFE,
         }
     else:
         # The model never sees a confirmation id, so it cannot use, repeat or leak one.

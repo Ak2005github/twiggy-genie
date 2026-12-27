@@ -154,6 +154,41 @@ async def test_only_the_latest_search_stays_in_the_history(connect):
     assert "Three dosas." in json.dumps(llm.seen[-1])  # what Genie said is never removed
 
 
+async def test_every_tool_offered_to_the_model_has_a_parameter(connect):
+    """Groq refused the empty calls that a small model wrote for tools without any."""
+    async with connect() as c:
+        genie, _ = await run(c, ScriptedLLM())
+        for t in genie.tools:
+            assert t["function"]["parameters"]["properties"], t["function"]["name"]
+        llm = ScriptedLLM(call("view_cart", go=True), say("Empty."))
+        _, events = await run(c, llm, "cart?")
+    assert tools_used(events)[0].ok and tools_used(events)[0].arguments == {}
+
+
+async def test_order_now_shows_one_preview_for_all_added_dishes(connect):
+    both = Completion(
+        text="",
+        tool_calls=[
+            ToolCall("a", "add_to_cart", '{"dish_id": "D0001", "order_now": true}'),
+            ToolCall("b", "add_to_cart", '{"dish_id": "D0003", "order_now": true}'),
+        ],
+    )
+    async with connect() as c:
+        genie, events = await run(c, ScriptedLLM(both), "order a dosa and an upma")
+        previews = [e for e in events if isinstance(e, Preview)]
+        assert len(previews) == 1 and len(previews[0].cart["items"]) == 2
+        assert events[-1].model_calls == 1
+        assert await orders_of(c) == "still in cart"
+        assert any(isinstance(e, Placed) for e in [e async for e in genie.ask("yes")])
+
+
+async def test_order_now_on_a_refused_dish_previews_nothing(connect):
+    refused = call("add_to_cart", dish_id="D0002", order_now=True)
+    async with connect(diet="veg") as c:
+        genie, events = await run(c, ScriptedLLM(refused, say("It has chicken.")), "order it")
+    assert not any(isinstance(e, Preview) for e in events) and genie.pending is None
+
+
 # --- the yes check ---------------------------------------------------------
 
 

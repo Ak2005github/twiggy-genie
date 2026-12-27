@@ -118,6 +118,7 @@ async def search_restaurants(
             cuisine=cuisine,
             course=course,
             veg_only=veg_only,
+            jain_only=False,
             max_price=max_price,
             min_spice=min_spice,
             max_spice=max_spice,
