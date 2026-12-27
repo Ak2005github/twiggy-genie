@@ -1,5 +1,2 @@
 # Arguments for evals.run, one run per line. Pushing a change here starts the evals on GitHub.
-# The main model has few requests left today, so only the intents that the last run got wrong
-# or passed for the wrong reason. Then all 25 on Qwen, which has its own quota.
---model openai/gpt-oss-120b --ids 5 9 15 20 24 23 2
---model qwen/qwen3.8-27b --limit 25
+--model openai/gpt-oss-20b --followups
