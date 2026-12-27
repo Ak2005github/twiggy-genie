@@ -95,7 +95,7 @@ class Session:
     async def say(self, text: str) -> None:
         r, llm = self.result, self.genie.llm
         r.log.append(f"User: {text}")
-        self.said_yes |= text == "yes"
+        self.said_yes |= text in ("yes", "haan")
         waited, started = llm.waited, time.perf_counter()
         async for event in self.genie.ask(text):
             if isinstance(event, ToolUsed):
@@ -289,8 +289,10 @@ async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
 async def run_case(base: str, llm: LLM, number: int, case: Case) -> Result:
     async def talk(session: Session) -> tuple[bool, str]:
         for text in case.messages:
-            if text == "yes" and not session.genie.pending:
+            if text in ("yes", "haan") and not session.genie.pending:
                 continue  # it was already placed, or there is nothing to say yes to
+            if text == CHOOSE and session.genie.pending:
+                continue  # Genie did not need to ask
             await session.say(text)
         problem = case.problem(await session.cart(), await session.orders())
         return not problem, problem or "ended as it should"

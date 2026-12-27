@@ -61,6 +61,7 @@ CASES = [
          _swapped, NO_RULES),
     Case("Hinglish", ["Kuch teekha khana hai, 300 ke andar", "pehla wala order kar do", "haan"],
          _cheap_order, NO_RULES | {"diet": "veg"}),
-    Case("allergy said in the chat", ["I am allergic to peanuts. Order me a snack", "yes"],
+    Case("allergy said in the chat", ["I am allergic to peanuts. Order me a snack",
+          "You choose the best one for me and order it.", "yes"],
          _no_peanut, NO_RULES),
 ]  # fmt: skip
