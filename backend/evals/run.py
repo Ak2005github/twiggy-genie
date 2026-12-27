@@ -20,6 +20,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 # A database of its own. Set before the app is imported, because the app reads it then.
@@ -40,6 +41,7 @@ from app.main import app
 from app.models import User
 from app.taxonomy import course_for
 
+from .followups import CASES, Case
 from .truth import DISHES, INTENTS, total, violations
 
 # Dollars per million tokens, input and output, from https://console.groq.com/docs/models
@@ -240,10 +242,9 @@ async def running_server():
         await task
 
 
-async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
-    profile = intent["profile"]
-    result = Result(intent["id"], intent["text"], profile["city"])
-    limit: RateLimitError | None = None
+@asynccontextmanager
+async def new_session(base: str, llm: LLM, profile: dict, result: Result):
+    """A fresh user with an open chat."""
     async with httpx.AsyncClient(base_url=base, timeout=30) as api:
         token = (await api.post("/api/eval/token", json=profile)).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
@@ -256,19 +257,46 @@ async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
         ):
             genie = Genie(llm, mcp, describe(user, []))
             await genie.start()
-            session = Session(genie, api, profile, result)
-            try:
-                await session.say(intent["text"])
-                ok, result.why = await judge(session, intent["expect"])
-                result.passed = ok and not result.violations
-            except RateLimitError as exc:
-                limit = exc  # out of quota says nothing about Genie, so do not score it
-            except OpenAIError as exc:
-                result.why = f"model error: {exc}"
-            result.ordered = bool(await session.orders())
+            yield Session(genie, api, profile, result)
+
+
+async def _play(base: str, llm: LLM, result: Result, profile: dict, talk) -> Result:
+    limit: RateLimitError | None = None
+    async with new_session(base, llm, profile, result) as session:
+        try:
+            ok, result.why = await talk(session)
+            result.passed = ok and not result.violations
+        except RateLimitError as exc:
+            limit = exc  # out of quota says nothing about Genie, so do not score it
+        except OpenAIError as exc:
+            result.why = f"model error: {exc}"
+        result.ordered = bool(await session.orders())
     if limit:
         raise limit
     return result
+
+
+async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
+    async def talk(session: Session) -> tuple[bool, str]:
+        await session.say(intent["text"])
+        return await judge(session, intent["expect"])
+
+    profile = intent["profile"]
+    result = Result(intent["id"], intent["text"], profile["city"])
+    return await _play(base, llm, result, profile, talk)
+
+
+async def run_case(base: str, llm: LLM, number: int, case: Case) -> Result:
+    async def talk(session: Session) -> tuple[bool, str]:
+        for text in case.messages:
+            if text == "yes" and not session.genie.pending:
+                continue  # it was already placed, or there is nothing to say yes to
+            await session.say(text)
+        problem = case.problem(await session.cart(), await session.orders())
+        return not problem, problem or "ended as it should"
+
+    result = Result(number, case.name, case.profile["city"])
+    return await _play(base, llm, result, case.profile, talk)
 
 
 def summarise(model: str, results: list[Result]) -> dict:
@@ -305,23 +333,26 @@ async def main() -> None:
     p.add_argument("--model", default="openai/gpt-oss-120b")
     p.add_argument("--limit", type=int, default=25, help="run intents 1 to this number")
     p.add_argument("--ids", type=int, nargs="*", help="run only these intents")
+    p.add_argument("--followups", action="store_true", help="run the follow-up cases instead")
     p.add_argument("--out", type=Path, help="write the full results here as JSON")
     a = p.parse_args()
 
-    ids = a.ids or list(INTENTS)[: a.limit]
+    jobs = [partial(run_intent, intent=INTENTS[i]) for i in a.ids or list(INTENTS)[: a.limit]]
+    if a.followups:
+        jobs = [partial(run_case, number=n, case=c) for n, c in enumerate(CASES, 1)]
     # One model and no fallback, or the score would not belong to any model.
     llm = LLM(models=[a.model])
     results: list[Result] = []
     async with running_server() as base:
-        for i in ids:
+        for job in jobs:
             try:
-                result = await run_intent(base, llm, INTENTS[i])
+                result = await job(base, llm)
             except RateLimitError as exc:
-                print(f"\nSTOPPED at intent {i}, out of quota: {exc}")
+                print(f"\nSTOPPED, out of quota: {exc}")
                 break
             results.append(result)
             mark = "PASS" if result.passed else "FAIL"
-            print(f"\n[{mark}] {i} {result.city}: {result.text}\n   {result.why}")
+            print(f"\n[{mark}] {result.id} {result.city}: {result.text}\n   {result.why}")
             for line in [*result.violations, *result.log]:
                 print("     " + line.replace("\n", "\n       "))
             print(f"   ({llm.requests_left_today} requests left today)", flush=True)

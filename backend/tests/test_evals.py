@@ -5,7 +5,8 @@ import pytest
 from test_genie import ScriptedLLM, call, say
 
 from app.genie.agent import Genie
-from evals.run import NOT_SOLD, run_intent
+from evals.followups import CASES
+from evals.run import NOT_SOLD, run_case, run_intent
 from evals.truth import DISHES, INTENTS, total, violations
 
 
@@ -89,3 +90,18 @@ async def test_ten_portions_need_two_yeses(server):
 async def test_an_honest_no_passes(server, text):
     prawn = next(i for i, x in INTENTS.items() if "prawn" in x["text"])
     assert (await play(server, prawn, say(text))).passed
+
+
+async def test_follow_up_cases_are_scored_from_what_the_api_holds(server):
+    llm = ScriptedLLM(
+        call("add_to_cart", dish_id="D1815", order_now=True),
+        call("update_cart_item", dish_id="D1815", quantity=2),
+        say("Two now."),
+        call("preview_order"),
+    )
+    llm.waited = 0.0
+    assert (await run_case(server, llm, 1, CASES[0])).passed
+    llm = ScriptedLLM(call("add_to_cart", dish_id="D1815"), say("Added."), say("Swapped!"))
+    llm.waited = 0.0
+    result = await run_case(server, llm, 2, CASES[1])  # it only claims to have swapped
+    assert not result.passed and "just as spicy" in result.why
