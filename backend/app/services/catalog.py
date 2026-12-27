@@ -126,7 +126,7 @@ def _words(text: str) -> list[str]:
 
 # Words that describe a dish and are not in its name. Models and people put them in the query
 # even though there is a filter, and matching them as text would find nothing.
-_MEANINGS: dict[str, dict] = {
+MEANINGS: dict[str, dict] = {
     "jain": {"jain_only": True},
     "veg": {"veg_only": True},
     "vegetarian": {"veg_only": True},
@@ -145,13 +145,13 @@ _MEANINGS: dict[str, dict] = {
 
 def _read_query(f: "SearchFilters") -> tuple[set[str], "SearchFilters"]:
     """The words to match, and the filters with what the other words mean filled in."""
-    words = {w for w in _words(f.query or "") if w not in _FILLER}
+    words = [w for w in _words(f.query or "") if w not in _FILLER]
     meant: dict = {}
-    for word in words & set(_MEANINGS):
-        meant |= _MEANINGS[word]
+    for word in words:  # in order, so of "timepass, but lite" the last one counts
+        meant |= MEANINGS.get(word, {})
     # A filter that was given explicitly wins over a word.
     meant = {k: v for k, v in meant.items() if getattr(f, k) in (None, False)}
-    return words - set(_MEANINGS), f.model_copy(update=meant)
+    return set(words) - set(MEANINGS), f.model_copy(update=meant)
 
 
 def _matches_query(words: set[str], dish: Dish) -> bool:

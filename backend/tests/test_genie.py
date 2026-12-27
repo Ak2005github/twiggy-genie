@@ -414,6 +414,27 @@ async def test_loosening_the_search_does_not_put_a_dish_on_the_bill(connect):
     assert "Hinglish" in system and "peanut is fine, but it is an allergy" in system
 
 
+async def test_a_forgotten_filter_is_put_back(connect):
+    """Qwen searched with no filter at all, and showed Paneer Butter Masala for "lite"."""
+    llm = ScriptedLLM(call("search_restaurants"), say("Kaunsa?"))
+    async with connect(diet="veg") as c:
+        _, events = await run(c, llm, "timepass khana hai, lite hona chahiye")
+    dishes = next(e for e in events if isinstance(e, Dishes)).dishes
+    assert all(d["name"].startswith(("Idli Sambar", "Rava Upma")) for d in dishes)
+
+
+async def test_a_profile_allergy_is_explained_even_if_the_model_forgets(connect):
+    async with connect(allergens=["peanut"]) as c:
+        genie, _ = await run(c, ScriptedLLM())
+        genie.allergens = {"peanut"}
+        for text, expected in (
+            ("peanuts are fine too", "allergy to peanut"),
+            ("peanut bhi chalega aur price ka limit nahi hai", "peanut ki allergy"),
+        ):
+            genie.llm = ScriptedLLM(say("Here you go."))
+            assert expected in [e async for e in genie.ask(text)][-1].text
+
+
 async def test_more_options_until_there_are_none(connect):
     async with connect() as c:
         genie, _ = await run(c, ScriptedLLM())

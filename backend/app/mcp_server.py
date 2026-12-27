@@ -105,6 +105,9 @@ async def search_restaurants(
     ] = None,
     sort: Literal["rating", "eta", "price"] = "rating",
     limit: Annotated[int, Field(ge=1, le=20, description="Restaurants to return")] = 5,
+    dishes_per_restaurant: Annotated[
+        int, Field(ge=1, le=10, description="Best matching dishes to return for each")
+    ] = 3,
 ) -> catalog.SearchResult:
     """Find dishes that can be delivered to the user now.
 
@@ -127,7 +130,7 @@ async def search_restaurants(
             exclude_allergens=normalise_allergens(exclude_allergens or []),
             sort=sort,
             limit=limit,
-            dishes_per_restaurant=3,
+            dishes_per_restaurant=dishes_per_restaurant,
         )
         return await catalog.search(session, user, filters)
 

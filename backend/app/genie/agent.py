@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from mcp import Client
 from mcp_types import CallToolResult
 
+from ..services.catalog import MEANINGS
 from .choice import picked, wants_more
 from .consent import is_no, is_yes
 from .language import REPLY_IN, language_of, say
@@ -304,6 +305,11 @@ class Genie:
                     yield Dishes(self.found)
                     if sum(d["name"] in answer.text for d in self.found) > 1:
                         answer.text = say("which", self._language())  # the list is shown
+                blocked = allowed(self._said()[-1]) & self.allergens
+                if blocked and "profil" not in answer.text.lower():
+                    names = ", ".join(sorted(blocked)).replace("_", " ")
+                    note = say("allergy", self._language(), allergens=names)
+                    answer.text = f"{note} {answer.text}"
                 used.text = answer.text or self._fallback()
                 break
             self._remember(answer)
@@ -473,9 +479,15 @@ class Genie:
             said = " ".join(self._said())
             if arguments.get("max_price") == self.budget and str(self.budget) not in said:
                 arguments.pop("max_price", None)  # the budget is a guide, not a search limit
+            if not any(arguments.get(k) for k in ("query", "cuisine", "course")):
+                # A model that forgets the filter would show anything for "something light".
+                words = [w for w in re.findall(r"[a-z]+", said.lower()) if w in MEANINGS]
+                if words:
+                    arguments["query"] = " ".join(words)
         accepted = {k: v for k, v in arguments.items() if k in self.known[name]}
         if name == "search_restaurants":
-            accepted["limit"] = 20  # enough for "more options". The model sees five dishes
+            # Enough for "more options". The model still sees five dishes.
+            accepted |= {"limit": 20, "dishes_per_restaurant": 10}
         used, result = await self._call(name, accepted)
         used.arguments = {k: v for k, v in arguments.items() if k != "go"}
         if not used.ok:

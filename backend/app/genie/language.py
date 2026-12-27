@@ -55,6 +55,12 @@ _SAY = {
         "Okay, nothing was ordered. Your cart is still there.",
         "Theek hai, kuch order nahi hua. Aapka cart waise hi hai.",
     ),
+    "allergy": (
+        "Your profile lists an allergy to {allergens}, so I leave those dishes out. "
+        "You can change that under Profile.",
+        "Aapke profile mein {allergens} ki allergy hai, isliye woh dishes nahi dikhayi. "
+        "Aap ise Profile mein badal sakte hain.",
+    ),
     "which": ("Which one would you like?", "Inmein se kaunsa chahiye?"),
 }
 

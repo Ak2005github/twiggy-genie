@@ -31,7 +31,7 @@ INSTEAD_OF = {
 
 # Left out of what the model sees. The profile already decides veg, and models kept adding
 # these without being asked.
-HIDDEN = {"search_restaurants": {"veg_only", "limit"}}
+HIDDEN = {"search_restaurants": {"veg_only", "limit", "dishes_per_restaurant"}}
 
 
 def to_llm_tool(tool: Tool) -> dict:
