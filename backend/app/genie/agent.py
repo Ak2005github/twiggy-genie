@@ -45,8 +45,8 @@ pick the best match and add it with order_now true. Do not ask which one.
 - They are only looking: search, then ask which one they would like.
 - They ask to add, remove or change something: do only that, then say what the cart holds and \
 its total.
-- They want a dish swapped: get_menu of the same restaurant, add the new dish, then set the old \
-one to 0.
+- They want a dish swapped: get_menu of the same restaurant, then add the new dish with \
+instead_of set to the old one.
 - They want to order what is already in the cart: call preview_order.
 - The app shows the preview and asks for the yes by itself. Never ask for it.
 
@@ -153,6 +153,7 @@ class Genie:
     known: dict[str, set[str]] = field(default_factory=dict)  # real parameters of each tool
     found: list[dict] = field(default_factory=list)  # dishes of this turn's last search
     listed: list[dict] = field(default_factory=list)  # the last dishes the user was shown
+    cart: dict | None = None  # the cart, if this turn changed it
     turn_start: int = 0  # index of the message being answered
 
     async def start(self) -> None:
@@ -255,7 +256,7 @@ class Genie:
 
     async def _think(self) -> AsyncIterator[Event]:
         used = Reply(text="")
-        self.found = []
+        self.found, self.cart = [], None
         corrected = False
         failed: set[tuple[str, str]] = set()
         while True:
@@ -284,7 +285,9 @@ class Genie:
                     answer.text = "I could not check that against the menu. Which dish or cuisine?"
                 if self.found:
                     yield Dishes(self.found)
-                used.text = answer.text or "Sorry, I could not finish that. Could you rephrase it?"
+                    if sum(d["name"] in answer.text for d in self.found) > 1:
+                        answer.text = "Which one would you like?"  # the list is already shown
+                used.text = answer.text or self._fallback()
                 break
             self._remember(answer)
             order_now = stuck = False
@@ -323,6 +326,15 @@ class Genie:
             elif since_last_order and (m.get("content") or "").startswith(ORDERED):
                 said = []
         return said
+
+    def _fallback(self) -> str:
+        """For when the model says nothing. If the cart changed, that is what matters."""
+        if self.cart is None:
+            return "Sorry, I could not finish that. Could you rephrase it?"
+        if not self.cart["items"]:
+            return "Your cart is empty now."
+        items = ", ".join(f"{i['quantity']} x {i['name']}" for i in self.cart["items"])
+        return f"Your cart now has {items}, ₹{self.cart['total']} in total."
 
     def _made_up(self, text: str) -> bool:
         """True if the text names a price that nobody in this chat has mentioned."""
@@ -403,7 +415,14 @@ class Genie:
             self.found = numbered(data)
             self.listed = self.found or self.listed
         elif name in ("add_to_cart", "update_cart_item"):
+            old = arguments.get("instead_of")
+            if old and old != accepted["dish_id"]:  # the new dish is in, so the old can go
+                out = {"dish_id": self._dish_id(str(old)), "quantity": 0}
+                removed, result = await self._call("update_cart_item", out)
+                if removed.ok:
+                    used.output, data = removed.output, result.structured_content
             self.pending, self.found = None, []  # the cart moved on from what was shown
+            self.cart = data
             for line in data["items"]:
                 if hit := avoid & set(line["allergens"]):
                     await self._call(

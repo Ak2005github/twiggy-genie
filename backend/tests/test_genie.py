@@ -333,6 +333,37 @@ async def test_a_tool_call_written_as_text_is_not_shown(connect):
     assert "<" not in events[-1].text
 
 
+async def test_a_swap_is_one_step(connect):
+    swap = call("add_to_cart", dish_id="D0001", instead_of="D0003")
+    async with connect() as c:
+        await c.call_tool("add_to_cart", {"dish_id": "D0003"})
+        _, events = await run(c, ScriptedLLM(swap, say("")), "swap the upma for a dosa")
+        items = (await c.call_tool("view_cart", {})).structured_content["items"]
+    assert [i["dish_id"] for i in items] == ["D0001"]
+    assert events[-1].text == "Your cart now has 1 x Mysore Masala Dosa, ₹343 in total."
+
+
+async def test_a_refused_swap_keeps_the_old_dish(connect):
+    swap = call("add_to_cart", dish_id="D0002", instead_of="D0003")  # has chicken
+    async with connect(diet="veg") as c:
+        await c.call_tool("add_to_cart", {"dish_id": "D0003"})
+        await run(c, ScriptedLLM(swap, say("That has chicken.")), "swap it")
+        items = (await c.call_tool("view_cart", {})).structured_content["items"]
+    assert [i["dish_id"] for i in items] == ["D0003"]
+
+
+async def test_the_list_is_not_repeated_in_the_text(connect):
+    async with connect() as c:
+        genie, _ = await run(c, ScriptedLLM())
+        genie.llm = ScriptedLLM(
+            call("search_restaurants", query="dosa"),
+            say("1. Mysore Masala Dosa 2. Masala Dosa (Combo) 3. Masala Dosa (Large) Which one?"),
+        )
+        events = [e async for e in genie.ask("dosa")]
+    names = [d["name"] for d in next(e for e in events if isinstance(e, Dishes)).dishes]
+    assert events[-1].text == "Which one would you like?", names
+
+
 # --- the yes check ---------------------------------------------------------
 
 

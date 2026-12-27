@@ -20,6 +20,12 @@ ORDER_NOW = {
     "description": "True if the user asked you to order. The app then shows the order preview",
 }
 
+# The other addition. As two calls, a small model removed the old dish and then stopped.
+INSTEAD_OF = {
+    "type": ["string", "null"],
+    "description": "For a swap: id of the dish in the cart that this one replaces",
+}
+
 
 # Left out of what the model sees. The profile already decides veg, and models kept adding
 # these without being asked.
@@ -35,7 +41,7 @@ def to_llm_tool(tool: Tool) -> dict:
         if name not in HIDDEN.get(tool.name, ())
     }
     if tool.name == "add_to_cart":
-        properties["order_now"] = ORDER_NOW
+        properties |= {"order_now": ORDER_NOW, "instead_of": INSTEAD_OF}
     if not properties:
         properties, required = PLACEHOLDER, list(PLACEHOLDER)
     return {
