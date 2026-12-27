@@ -10,6 +10,7 @@ from openai import APIError, AsyncOpenAI, BadRequestError, RateLimitError
 from app.config import Settings
 from app.genie.agent import (
     MAX_MODEL_CALLS,
+    PROMPT,
     Delta,
     Dishes,
     Genie,
@@ -23,6 +24,7 @@ from app.genie.agent import (
 from app.genie.choice import picked, too_vague
 from app.genie.consent import is_no, is_yes
 from app.genie.language import language_of
+from app.genie.leaks import without_leaks
 from app.genie.llm import LLM, Completion, ToolCall, _adapt
 from app.genie.service import _trim
 from app.genie.spoken import allowed, avoided, price_limit
@@ -76,7 +78,7 @@ async def test_search_then_answer(connect):
     llm = ScriptedLLM(call("search_restaurants", max_price=300, min_spice=4), say("Try this."))
     async with connect(diet="veg", allergens=["peanut"]) as c:
         _, events = await run(c, llm, "something spicy under 300")
-    assert [type(e) for e in events] == [ToolStarted, ToolUsed, Delta, Delta, Dishes, Reply]
+    assert [type(e) for e in events] == [ToolStarted, ToolUsed, Delta, Dishes, Reply]
     sent = json.loads(llm.seen[1][-1]["content"])["dishes_shown_to_user"]
     assert sent == events[-2].dishes  # the user and the model see the same numbered list
     assert [d["number"] for d in sent] == [1, 2, 3, 4, 5]
@@ -434,6 +436,47 @@ async def test_a_vague_start_gets_one_question_and_then_dishes(connect):
         assert first[-1].text == "Spicy or light?"
         second = [e async for e in genie.ask("anything good")]  # asked once, so now act
     assert any(isinstance(e, Dishes) for e in second)
+
+
+# What Gemini really wrote on the live site.
+LEAKED = (
+    'The user said "something nice", which is too vague to search.\nRule: "Too vague to search, '
+    "like 'something nice', or 'make it two' with an empty cart: ask one short question. Do not "
+    'search yet."What kind of food are you in the mood for tonight?'
+)
+
+
+async def test_private_reasoning_never_reaches_the_user(connect):
+    async with connect() as c:
+        genie, events = await run(c, ScriptedLLM(say(LEAKED)), "something nice")
+    assert events[-1].text == "What kind of food are you in the mood for tonight?"
+    assert not any(isinstance(e, Delta) for e in events)  # not even for a moment
+    assert "Rule:" not in json.dumps(genie.messages[1:])
+
+
+async def test_a_reply_that_is_all_reasoning_becomes_a_question(connect):
+    async with connect() as c:
+        _, events = await run(c, ScriptedLLM(say("The user wants food. Rule: ask.")), "hi there")
+    assert events[-1].text.startswith("What do you feel like eating?")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Here are some spicy options under ₹300. Which one would you like?",
+     "Your cart has 2 items from Sweet Corner 85, totaling ₹544.",
+     "Sorry, Pune has no biryani. Would you like North Indian food instead?",
+     "Peanut aapke profile mein allergy hai. Inmein se kaunsa chahiye?"],
+)  # fmt: skip
+def test_normal_replies_are_left_alone(text):
+    assert without_leaks(text, PROMPT) == text
+
+
+async def test_normal_replies_still_stream(connect):
+    text = "Here are some spicy options. Which one would you like to have today?"
+    async with connect() as c:
+        _, events = await run(c, ScriptedLLM(say(text)), "spicy please")
+    pieces = [e.text for e in events if isinstance(e, Delta)]
+    assert len(pieces) > 3 and "".join(pieces).strip() == text
 
 
 async def test_a_forgotten_filter_is_put_back(connect):

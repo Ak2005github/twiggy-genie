@@ -18,11 +18,13 @@ from ..services.catalog import MEANINGS
 from .choice import picked, too_vague, wants_more
 from .consent import is_no, is_yes
 from .language import REPLY_IN, language_of, say
+from .leaks import leaks, without_leaks
 from .llm import LLM, Completion
 from .spoken import allowed, amounts, avoided, price_limit
 from .tools import dishes_for_llm, numbered, parse_arguments, result_for_llm, to_llm_tool
 
 MAX_MODEL_CALLS = 6  # per user message
+HOLD = 24  # characters
 
 ORDERED = "Done! Your order"
 OLD_LIST = "(older result removed"
@@ -90,6 +92,10 @@ full, with their number. At most one question.
 
 The user: {profile}
 """
+
+
+# The part of the prompt that must never be repeated to the user.
+INSTRUCTIONS = PROMPT.partition("\nThe user:")[0]
 
 
 @dataclass
@@ -284,11 +290,20 @@ class Genie:
         while True:
             last_call = used.model_calls == MAX_MODEL_CALLS - 1
             answer = Completion(text="")
+            held = written = ""
             async for piece in self.llm.stream(self._prompted(), [] if last_call else self.tools):
                 if isinstance(piece, str):
-                    yield Delta(piece)
+                    held += piece
+                    written += piece
+                    # Wait for a few words, to see whether it is talking to itself.
+                    if len(written) >= HOLD and not leaks(written, INSTRUCTIONS):
+                        yield Delta(held)
+                        held = ""
                 else:
                     answer = piece
+            if held.strip() and not leaks(written, INSTRUCTIONS):
+                yield Delta(held)
+            answer.text = without_leaks(answer.text, INSTRUCTIONS)
             used.model_calls += 1
             if answer.model not in used.models:
                 used.models.append(answer.model)
@@ -402,7 +417,7 @@ class Genie:
     def _fallback(self) -> str:
         """For when the model says nothing. If the cart changed, that is what matters."""
         if self.cart is None:
-            return "Sorry, I could not finish that. Could you rephrase it?"
+            return say("feel_like", self._language())
         if not self.cart["items"]:
             return "Your cart is empty now."
         items = ", ".join(f"{i['quantity']} x {i['name']}" for i in self.cart["items"])

@@ -74,6 +74,13 @@ First message: "timepass khana hai, lite hona chahiye shaam ke hisab se". Second
 
 The chat is now a follow-up case. It passed on gpt-oss-20b and qwen3.8-27b. Reading those runs led to two more fixes: Qwen had searched with no filter at all, and had not mentioned the allergy.
 
+## 8. The live site on Gemini
+
+Groq's daily quota was used up on the day of the deadline, so the live site ran on the backup model, gemini-3.5-flash-lite. A full order worked. Two things did not:
+
+- "Something nice" got a list instead of a question. Code now refuses a search for a first message that names nothing to search for, once per order, and tells the model to ask.
+- It then wrote its own reasoning into the reply: "The user said "something nice", which is too vague to search. Rule: ...". Sentences that talk about "the user" or repeat the instructions are now removed, also while the reply is being streamed (`genie/leaks.py`).
+
 ## Not settled yet
 
 - The full 25 have not been repeated on gpt-oss-120b since the fixes, because of the daily limit. Section 5 covers only the 7 that needed them.

@@ -61,6 +61,10 @@ _SAY = {
         "Aapke profile mein {allergens} ki allergy hai, isliye woh dishes nahi dikhayi. "
         "Aap ise Profile mein badal sakte hain.",
     ),
+    "feel_like": (
+        "What do you feel like eating? A dish, a cuisine, or just something spicy or light?",
+        "Kya khane ka mann hai? Koi dish, cuisine, ya bas teekha ya halka bata dein.",
+    ),
     "which": ("Which one would you like?", "Inmein se kaunsa chahiye?"),
 }
 
