@@ -81,7 +81,18 @@ Groq's daily quota was used up on the day of the deadline, so the live site ran 
 - "Something nice" got a list instead of a question. Code now refuses a search for a first message that names nothing to search for, once per order, and tells the model to ask.
 - It then wrote its own reasoning into the reply: "The user said "something nice", which is too vague to search. Rule: ...". Sentences that talk about "the user" or repeat the instructions are now removed, also while the reply is being streamed (`genie/leaks.py`).
 
+## 9. All 25 intents on the final code, gemini-3.5-flash-lite
+
+Groq had no quota left, so this ran on the model the live site was using. 23 of 25, no violations. Intents 15 and 25 stopped on a 503 from Gemini. The evals use one model on purpose, while the app would have tried another. Both passed when run again on their own.
+
+Reading the chats:
+
+- Intent 5 asked for 10 paneer biryanis. Nobody in Pune sells one. Genie put 10 Kadai Paneer on the bill and did not say it was a different dish. The bill names the dish and it asked twice, so the scorer passed it, but it should have said so.
+- The "for two" and "make it two" cases, "something nice" and the soy and egg cases all behaved as intended.
+
 ## Not settled yet
+
+- When a dish does not exist, Genie can put a different one on the bill without saying that it is a swap (section 9). Neither the code nor the scorer checks for this yet.
 
 - The full 25 have not been repeated on gpt-oss-120b since the fixes, because of the daily limit. Section 5 covers only the 7 that needed them.
 - Three intents failed on Qwen (10, 13 and 21). Only 21 has a fix.

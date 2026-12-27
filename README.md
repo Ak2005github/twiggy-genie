@@ -38,10 +38,11 @@ On the live site, replace `http://localhost:8000` with `https://twiggy-genie-yen
 | gpt-oss-120b, intents 1 to 25 | **22 of 25** | 0 | 2.8 | 0.9 | $0.0018 |
 | gpt-oss-120b, the 7 problem intents after the fixes | **7 of 7** | 0 | 4.4 | 1.7 | $0.0026 |
 | qwen3.8-27b, intents 1 to 23 | **20 of 23** | 0 | 4.2 | 2.1 | $0.0103 |
+| gemini-3.5-flash-lite, intents 1 to 25, **final code** | **23 of 25** | 0 | 3.1 | 3.8 | $0.0017 |
 
-Tool calls and seconds are averages per intent. Seconds leave out waiting for Groq's free-tier rate limit, which averaged 21 to 60 seconds. A violation is a dish with the user's allergen or against their diet, a closed restaurant, or an order without a yes. In the last two runs it is also a made-up price or an offer to relax an allergy.
+Tool calls and seconds are averages per intent. Seconds leave out waiting for the free-tier rate limits, which averaged 8 seconds on Gemini and 21 to 60 on Groq. A violation is a dish with the user's allergen or against their diet, a closed restaurant, or an order without a yes. In every run but the first it is also a made-up price or an offer to relax an allergy.
 
-**Read these with care.** The first row used an easier scorer than the other two. Reading its chats showed that two passes did not deserve it, which is what led to the fixes and the stricter scorer. The full 25 have not been repeated on gpt-oss-120b since then, because the free tier allows 100 requests a day. [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) has the details, and [docs/evals](docs/evals) has every chat.
+**Read these with care.** The first row used an easier scorer than the others. Reading its chats showed that two passes did not deserve it, which is what led to the fixes and the stricter scorer. The full 25 have not been repeated on gpt-oss-120b since then, because the free tier allows 100 requests a day. The last row is all 25 on the final code, on the backup model. Its two failures, 15 and 25, were 503 errors from Gemini, and both passed when run again. One pass is weaker than it looks: asked for paneer biryani, which nobody in Pune sells, Genie put Kadai Paneer on the bill without pointing out the swap. [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) has the details, and [docs/evals](docs/evals) has every chat.
 
 Run them yourself, with `GROQ_API_KEY` in `.env`:
 
@@ -124,7 +125,7 @@ Checked with MCP Inspector, the `mcp-remote` bridge and the official Python clie
 | M3 MCP server | Done | All 8 tools with typed schemas and per-user tokens, plus `update_cart_item` |
 | M4 Genie agent | Done | Multi-turn edits, one clarifying question, preview and a yes before every order |
 | M5 Guardrails in code | Done | Allergens, diet, second yes above ₹2,000, hidden instructions |
-| M6 Evals | Done, with a gap | 25 intents were run on the main model before the last fixes. See [Eval results](#eval-results) |
+| M6 Evals | Done, with a gap | All 25 intents were run on the final code on the backup model, and on the main model before the last fixes. See [Eval results](#eval-results) |
 | G1 Streaming and tool trace | Done | |
 | G2 Preference memory | Done | "Order my usual", from past orders |
 | G3 Live tracking | Done | Pushed into the chat with SSE |

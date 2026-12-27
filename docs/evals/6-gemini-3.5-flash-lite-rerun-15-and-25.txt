@@ -1,0 +1,40 @@
+[PASS] 15 Delhi: chicken biryani for two
+   ordered within every limit, after a yes
+     User: chicken biryani for two
+       search_restaurants({"cuisine": "Biryani", "query": "chicken biryani"}) ok
+       search_restaurants({"query": "chicken biryani"}) ok
+     Genie: We don't have biryani in Delhi tonight, but we do have North Indian, Chinese, Healthy, Seafood, and Street Food. Would you like to try something from one of those cuisines instead?
+     User: You choose the best one for me and order it.
+       search_restaurants({"cuisine": "North Indian", "query": "chicken"}) ok
+       add_to_cart({"dish_id": "D0209", "quantity": 2}) ok
+       preview_order({}) ok
+       preview: ₹818 []
+     Genie: 2 x Butter Chicken (Special) from Dragon Express 9, ₹818 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_zYq_h796L5gphf5E
+     Genie: Done! Your order ord_zYq_h796L5gphf5E from Dragon Express 9 is placed. It should arrive in about 38 minutes.
+
+[PASS] 25 Bengaluru: make it two
+   should ask before acting
+     User: make it two
+       view_cart({}) ok
+     Genie: What would you like to have two of?
+
+=== SUMMARY ===
+{
+  "model": "gemini-3.5-flash-lite",
+  "date": "2026-12-27 18:08 UTC",
+  "intents": 2,
+  "passed": 2,
+  "constraint_violations": 0,
+  "avg_tool_calls": 3.5,
+  "avg_model_calls": 3.5,
+  "avg_seconds": 3.06,
+  "max_seconds": 4.42,
+  "avg_rate_limit_wait": 10.74,
+  "avg_tokens": 6503,
+  "total_cost_usd": 0.00426,
+  "cost_per_intent_usd": 0.002131
+}
+Failed: none
