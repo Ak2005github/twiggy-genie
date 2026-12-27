@@ -6,6 +6,7 @@ from datetime import datetime
 
 import httpx
 import pytest
+from openai import RateLimitError
 from test_genie import ScriptedLLM, fill_and_preview, say
 
 from app.genie import service
@@ -83,6 +84,14 @@ async def test_a_provider_failure_is_a_polite_event(server, eval_user, scripted)
     assert out[-1][0] == "error" and "secret" not in json.dumps(out)
     scripted(say("back"))
     assert (await send(c, "hi"))[-1][1]["text"] == "back"  # not stuck as busy
+
+
+async def test_a_rate_limit_is_named_as_one(server, eval_user, scripted):
+    request = httpx.Request("POST", "http://llm")
+    limit = RateLimitError("x", response=httpx.Response(429, request=request), body=None)
+    scripted(limit)
+    out = await send(await eval_user(), "hi")
+    assert "reached my limit" in out[-1][1]["message"]
 
 
 async def test_usual_reaches_the_prompt(server, eval_user, scripted):

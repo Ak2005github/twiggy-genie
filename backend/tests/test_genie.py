@@ -5,7 +5,7 @@ import json
 
 import httpx
 import pytest
-from openai import AsyncOpenAI, BadRequestError, RateLimitError
+from openai import APIError, AsyncOpenAI, BadRequestError, RateLimitError
 
 from app.genie.agent import (
     MAX_MODEL_CALLS,
@@ -340,11 +340,25 @@ async def test_gives_up_at_once_when_the_day_is_used_up():
     assert len(sent) == 2
 
 
-async def test_a_malformed_tool_call_is_retried_once():
-    bad = (400, {"error": {"message": "x", "code": "tool_use_failed"}}, {})
+MALFORMED = [
+    (400, {"error": {"message": "x", "code": "tool_use_failed"}}, {}),
+    # What Groq really sent during the first eval run, inside a stream that began with a 200.
+    (200, [{"error": {"message": "Failed to parse tool call arguments as JSON"}}], {}),
+]
+
+
+@pytest.mark.parametrize("bad", MALFORMED)
+async def test_a_malformed_tool_call_is_tried_again(bad):
     client, sent = fake_provider(bad, (200, HI, {}))
     _, out = await ask_llm(client, ["qwen/qwen3.8-27b"])
     assert out[-1].text == "Hello" and len(sent) == 2 and "reasoning_effort" not in sent[0]
+
+
+async def test_malformed_tool_calls_do_not_loop_forever():
+    client, sent = fake_provider(*[MALFORMED[1]] * 5)
+    with pytest.raises(APIError):
+        await ask_llm(client, ["m"])
+    assert len(sent) == 3
 
 
 async def test_other_bad_requests_are_not_hidden():

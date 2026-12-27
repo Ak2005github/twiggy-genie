@@ -30,7 +30,7 @@ import httpx2
 import uvicorn
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from openai import OpenAIError
+from openai import OpenAIError, RateLimitError
 
 from app.genie.agent import Genie, Placed, Preview, Reply, ToolUsed
 from app.genie.llm import LLM
@@ -198,6 +198,7 @@ async def running_server():
 async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
     profile = intent["profile"]
     result = Result(intent["id"], intent["text"], profile["city"])
+    limit: RateLimitError | None = None
     async with httpx.AsyncClient(base_url=base, timeout=30) as api:
         token = (await api.post("/api/eval/token", json=profile)).json()["token"]
         headers = {"Authorization": f"Bearer {token}"}
@@ -211,10 +212,17 @@ async def run_intent(base: str, llm: LLM, intent: dict) -> Result:
             genie = Genie(llm, mcp, describe(user, []))
             await genie.start()
             session = Session(genie, api, profile, result)
-            await session.say(intent["text"])
-            ok, result.why = await judge(session, intent["expect"])
+            try:
+                await session.say(intent["text"])
+                ok, result.why = await judge(session, intent["expect"])
+                result.passed = ok and not result.violations
+            except RateLimitError as exc:
+                limit = exc  # out of quota says nothing about Genie, so do not score it
+            except OpenAIError as exc:
+                result.why = f"model error: {exc}"
             result.ordered = bool(await session.orders())
-            result.passed = ok and not result.violations
+    if limit:
+        raise limit
     return result
 
 
@@ -261,8 +269,8 @@ async def main() -> None:
         for i in ids:
             try:
                 result = await run_intent(base, llm, INTENTS[i])
-            except OpenAIError as exc:
-                print(f"\nSTOPPED at intent {i}: {type(exc).__name__}: {exc}")
+            except RateLimitError as exc:
+                print(f"\nSTOPPED at intent {i}, out of quota: {exc}")
                 break
             results.append(result)
             mark = "PASS" if result.passed else "FAIL"

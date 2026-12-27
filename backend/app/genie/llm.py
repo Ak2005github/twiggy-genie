@@ -5,12 +5,13 @@ import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
-from openai import AsyncOpenAI, BadRequestError, RateLimitError
+from openai import APIError, AsyncOpenAI, RateLimitError
 
 from ..config import get_settings
 
 # Per-minute limits clear within a minute. A longer wait means the daily limit is used up.
 LONGEST_WAIT = 65
+MAX_TRIES = 3
 
 
 @dataclass
@@ -71,16 +72,14 @@ class LLM:
         }
         if tools:
             params["tools"] = tools
-        try:
-            async for piece in self._read(params):
-                yield piece
-        except BadRequestError as exc:
-            # Groq answers 400 when the model writes a malformed tool call. A second try
-            # usually works. Any other 400 is our own mistake and should be seen.
-            if exc.code != "tool_use_failed":
-                raise
-            async for piece in self._read(params):
-                yield piece
+        for attempt in range(MAX_TRIES):
+            try:
+                async for piece in self._read(params):
+                    yield piece
+                return
+            except APIError as exc:
+                if attempt == MAX_TRIES - 1 or not _is_malformed_call(exc):
+                    raise
 
     async def _read(self, params: dict) -> AsyncIterator[str | Completion]:
         chunks, model = await self._open(params)
@@ -134,6 +133,17 @@ class LLM:
             else:
                 self.requests_left_today = raw.headers.get("x-ratelimit-remaining-requests")
                 return raw.parse(), model
+
+
+def _is_malformed_call(exc: APIError) -> bool:
+    """Groq refuses a tool call the model wrote badly. Asking again usually works.
+
+    It says so with a 400 before the stream starts, or with an error inside the stream. Any
+    other error is not ours to hide.
+    """
+    if isinstance(exc, RateLimitError):
+        return False
+    return exc.code == "tool_use_failed" or "parse tool call" in str(exc).lower()
 
 
 def _retry_after(exc: RateLimitError) -> float:

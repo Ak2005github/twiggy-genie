@@ -129,6 +129,7 @@ async def _turn(user_id: str, text: str, emit: Emit) -> None:
         await session.commit()
 
     shown: list[dict] = []
+    failure: Exception | None = None
     try:
         # The same /mcp endpoint, gate and token check that outside clients go through. Only
         # the network hop is skipped.
@@ -143,15 +144,22 @@ async def _turn(user_id: str, text: str, emit: Emit) -> None:
             genie = Genie(llm, mcp, profile, messages=list(chat.messages))
             genie.pending = _load_pending(chat.pending)
             await genie.start()
-            async for event in genie.ask(text):
-                kind, data = to_wire(event)
-                emit(kind, data)
-                if kind not in ("delta", "tool_start"):
-                    shown.append({"kind": kind, "data": data})
+            try:
+                async for event in genie.ask(text):
+                    kind, data = to_wire(event)
+                    emit(kind, data)
+                    if kind not in ("delta", "tool_start"):
+                        shown.append({"kind": kind, "data": data})
+            except Exception as exc:
+                # Raised here, it would leave the MCP client wrapped in an ExceptionGroup and
+                # start_turn could no longer tell a rate limit from a crash.
+                failure = exc
     finally:
         async with db.SessionLocal() as session:
             await revoke_token(session, token)
             await session.commit()
+    if failure:
+        raise failure
 
     async with db.SessionLocal() as session:
         chat = await session.merge(chat)
