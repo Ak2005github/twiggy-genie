@@ -110,7 +110,7 @@ class SearchFilters(BaseModel):
 
 # --- text matching ---------------------------------------------------------
 
-_FILLER = {"a", "an", "and", "any", "dish", "dishes", "food", "for", "from", "i", "me", "of",
+_FILLER = {"khana", "kuch", "a", "an", "and", "any", "dish", "dishes", "food", "for", "from", "i", "me", "of",
            "order", "please", "restaurant", "some", "something", "the", "want", "with"}  # fmt: skip
 
 
@@ -129,6 +129,12 @@ _MEANINGS: dict[str, dict] = {
     "vegetarian": {"veg_only": True},
     "spicy": {"min_spice": 4},
     "mild": {"max_spice": 1},
+    # Hinglish, in the spellings people use most
+    "teekha": {"min_spice": 4},
+    "tikha": {"min_spice": 4},
+    "halka": {"course": "light"},
+    "meetha": {"course": "dessert"},
+    "mitha": {"course": "dessert"},
 }
 
 

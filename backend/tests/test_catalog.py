@@ -4,6 +4,7 @@ import pytest
 
 from app.config import get_settings
 from app.services.eta import distance_km
+from app.taxonomy import course_for
 
 DATA = get_settings().data_dir
 RESTAURANTS = {r["id"]: r for r in json.loads((DATA / "restaurants.json").read_text("utf-8"))}
@@ -165,6 +166,8 @@ async def test_menu_by_a_name_that_does_not_exist_lists_similar_ones(eval_user):
         ("jain food", lambda d: d["jain_friendly"]),
         ("spicy paneer", lambda d: d["spice_level"] >= 4 and "Paneer" in d["name"]),
         ("vegetarian", lambda d: d["veg_type"] == "veg"),
+        ("kuch teekha", lambda d: d["spice_level"] >= 4),
+        ("halka khana", lambda d: course_for(d["name"]) == "light"),
         ("mild veg", lambda d: d["veg_type"] == "veg" and d["spice_level"] <= 1),
     ],
 )
