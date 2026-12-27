@@ -15,7 +15,7 @@ from mcp import Client
 from mcp_types import CallToolResult
 
 from ..services.catalog import MEANINGS
-from .choice import picked, wants_more
+from .choice import picked, too_vague, wants_more
 from .consent import is_no, is_yes
 from .language import REPLY_IN, language_of, say
 from .llm import LLM, Completion
@@ -40,6 +40,10 @@ WITHHELD = {"place_order"}
 # one, to know the ids behind "the second one".
 BULKY = {"search_restaurants", "get_menu"}
 
+TOO_VAGUE = (
+    "ERROR TOO_VAGUE: the user has not said what kind of food they want. Ask one short question, "
+    "such as spicy or light, or which cuisine. Do not search yet."
+)
 NOT_PICKED = (
     "ERROR NOT_CHOSEN: the user has not picked a dish or asked you to order. Nothing was added. "
     "Let them choose from the dishes of your last search."
@@ -476,6 +480,9 @@ class Genie:
             arguments["dish_id"] = self._dish_id(str(arguments["dish_id"]))
         if name == "add_to_cart" and not self._picked(arguments["dish_id"]):
             return ToolUsed(name, arguments, False, NOT_PICKED, 0)
+        request = self._said(since_last_order=True)
+        if name == "search_restaurants" and len(request) == 1 and too_vague(request[0]):
+            return ToolUsed(name, arguments, False, TOO_VAGUE, 0)  # ask once, then act
         if name == "search_restaurants":
             said = " ".join(self._said())
             if arguments.get("max_price") == self.budget and str(self.budget) not in said:

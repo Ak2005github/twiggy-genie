@@ -20,7 +20,7 @@ from app.genie.agent import (
     ToolStarted,
     ToolUsed,
 )
-from app.genie.choice import picked
+from app.genie.choice import picked, too_vague
 from app.genie.consent import is_no, is_yes
 from app.genie.language import language_of
 from app.genie.llm import LLM, Completion, ToolCall, _adapt
@@ -414,6 +414,28 @@ async def test_loosening_the_search_does_not_put_a_dish_on_the_bill(connect):
     assert "Hinglish" in system and "peanut is fine, but it is an allergy" in system
 
 
+@pytest.mark.parametrize(
+    ("text", "vague"),
+    [("something nice", True), ("I'm hungry", True), ("order something good please", True),
+     ("kuch accha khana hai", True), ("something spicy", False), ("surprise me", False),
+     ("a dessert", False), ("kuch teekha", False), ("2", False), ("", False)],
+)  # fmt: skip
+def test_too_vague(text, vague):
+    assert too_vague(text) == vague
+
+
+async def test_a_vague_start_gets_one_question_and_then_dishes(connect):
+    """On the live site Gemini answered "something nice" with a list."""
+    llm = ScriptedLLM(call("search_restaurants"), say("Spicy or light?"),
+                      call("search_restaurants"), say("Which one?"))  # fmt: skip
+    async with connect() as c:
+        genie, first = await run(c, llm, "something nice")
+        assert not any(isinstance(e, Dishes) for e in first)
+        assert first[-1].text == "Spicy or light?"
+        second = [e async for e in genie.ask("anything good")]  # asked once, so now act
+    assert any(isinstance(e, Dishes) for e in second)
+
+
 async def test_a_forgotten_filter_is_put_back(connect):
     """Qwen searched with no filter at all, and showed Paneer Butter Masala for "lite"."""
     llm = ScriptedLLM(call("search_restaurants"), say("Kaunsa?"))
@@ -455,7 +477,7 @@ async def test_a_list_leads_with_different_dishes(connect, course, kinds):
     """Four of five light dishes were Idli Sambar. Bengaluru sells two kinds of light dish."""
     llm = ScriptedLLM(call("search_restaurants", course=course), say("Which?"))
     async with connect(diet="veg") as c:
-        _, events = await run(c, llm, "food")
+        _, events = await run(c, llm, "show me dishes")
     dishes = next(e for e in events if isinstance(e, Dishes)).dishes
     assert len({d["name"].split(" (")[0] for d in dishes[:kinds]}) == kinds
 

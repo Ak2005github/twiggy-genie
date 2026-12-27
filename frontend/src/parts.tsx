@@ -165,7 +165,8 @@ export function ToolLine({ tool }: { tool: Tool }) {
     cancel_order: "Cancelled the order",
   };
   if (tool.output.includes("NOT_CHOSEN")) said[tool.name] = "Waited for you to choose a dish";
-  const shown = tool.ok || tool.output.includes("NOT_CHOSEN");
+  if (tool.output.includes("TOO_VAGUE")) said[tool.name] = "Needs to know what you feel like";
+  const shown = tool.ok || /NOT_CHOSEN|TOO_VAGUE/.test(tool.output);
   return (
     <details className={shown ? "tool" : "tool refused"}>
       <summary>

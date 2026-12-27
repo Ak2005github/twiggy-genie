@@ -47,3 +47,87 @@ def picked(messages: list[str], dish_name: str) -> bool:
 
 def wants_more(text: str) -> bool:
     return bool(_MORE.search(text))
+
+
+# Words that say nothing about which food. If a first message has only these, ask.
+_SAYS_NOTHING = set(
+    [
+        "a",
+        "an",
+        "the",
+        "some",
+        "any",
+        "something",
+        "anything",
+        "i",
+        "im",
+        "am",
+        "me",
+        "my",
+        "we",
+        "us",
+        "want",
+        "wanna",
+        "would",
+        "like",
+        "feel",
+        "feeling",
+        "to",
+        "eat",
+        "eating",
+        "have",
+        "get",
+        "order",
+        "food",
+        "dish",
+        "meal",
+        "please",
+        "hey",
+        "hi",
+        "hello",
+        "nice",
+        "good",
+        "great",
+        "tasty",
+        "yummy",
+        "delicious",
+        "best",
+        "hungry",
+        "really",
+        "very",
+        "so",
+        "for",
+        "today",
+        "now",
+        "of",
+        "and",
+        "kuch",
+        "koi",
+        "mujhe",
+        "muje",
+        "khana",
+        "khaana",
+        "khane",
+        "hai",
+        "accha",
+        "acha",
+        "achha",
+        "badhiya",
+        "mast",
+        "bhook",
+        "lagi",
+        "hu",
+        "hoon",
+        "chahiye",
+        "order",
+        "karna",
+        "do",
+        "dena",
+    ]
+)
+
+
+def too_vague(text: str) -> bool:
+    """ "something nice" or "kuch accha khana hai", but not "something spicy" or "surprise me"."""
+    words = re.findall(r"[^\W_]+", text.lower().replace("'", "").replace("\u2019", ""))
+    return bool(words) and all(w in _SAYS_NOTHING for w in words)
