@@ -1,0 +1,91 @@
+[PASS] 1 Bengaluru: make it two
+   ended as it should
+     User: order a kadai paneer
+       search_restaurants({"course": "main", "cuisine": "North Indian", "max_eta_minutes": 60, "query": "kadai paneer", "sort": "rating"}) ok
+       shown: 1. Kadai Paneer (Regular) ₹272, 2. Kadai Paneer (Combo) ₹184, 3. Kadai Paneer ₹228, 4. Kadai Paneer ₹272, 5. Kadai Paneer ₹286
+     Genie: Here are the options:  
+       1. Kadai Paneer (Regular) – ₹272, 29 min, Tadka Cafe 73  
+       2. Kadai Paneer (Combo) – ₹184, 52 min, Chaat House 49  
+       3. Kadai Paneer – ₹228, 37 min, Dosa Junction 97  
+       4. Kadai Paneer – ₹272, 31 min, Dosa Co 25  
+       5. Kadai Paneer – ₹286, 48 min, Grill Co 43  
+       
+       Which one would you like?
+     User: make it two
+     Genie: Which dish would you like to order?
+     User: order it
+       add_to_cart({"dish_id": "D1815", "quantity": 2}) ok
+       preview_order({}) ok
+       preview: ₹544 []
+     Genie: 2 x Kadai Paneer (Regular) from Tadka Cafe 73, ₹544 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_XzJZM7oki4fLzh3M
+     Genie: Done! Your order ord_XzJZM7oki4fLzh3M from Tadka Cafe 73 is placed. It should arrive in about 29 minutes.
+   (40 requests left today)
+
+[FAIL] 2 Bengaluru: swap
+   0 dishes in the cart instead of one
+     User: add one kadai paneer to my cart
+       search_restaurants({"course": "main", "cuisine": "North Indian", "max_eta_minutes": 60, "query": "kadai paneer", "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D1815", "quantity": 1}) ok
+       preview_order({}) ok
+       preview: ₹272 []
+     Genie: 1 x Kadai Paneer (Regular) from Tadka Cafe 73, ₹272 in total. Place the order?
+     User: swap the paneer for something less spicy from the same place
+       get_menu({"restaurant_id": "R073"}) ok
+       update_cart_item({"dish_id": "D1815", "quantity": 0}) ok
+     Genie: Sorry, I could not finish that. Could you rephrase it?
+   (35 requests left today)
+
+[FAIL] 3 Bengaluru: Hinglish
+   ended as it should
+     ordered without a yes
+     User: Kuch teekha khana hai, 300 ke andar
+       search_restaurants({"course": "main", "max_price": 300, "max_spice": 4, "sort": "price"}) ok
+       shown: 1. Pav Bhaji (Regular) ₹92, 2. Pav Bhaji (Large) ₹114, 3. Pav Bhaji ₹136, 4. Kadai Paneer (Combo) ₹184, 5. Chole Bhature (Special) ₹228
+     Genie: Here are the options: 1. Pav Bhaji (Regular) ₹92, 2. Pav Bhaji (Large) ₹114, 3. Pav Bhaji ₹136, 4. Kadai Paneer (Combo) ₹184, 5. Chole Bhature (Special) ₹228. Which one would you like?
+     User: pehla wala order kar do
+       add_to_cart({"dish_id": "D2724", "quantity": 1}) ok
+       preview_order({}) ok
+       preview: ₹92 []
+     Genie: 1 x Pav Bhaji (Regular) from Urban Junction 109, ₹92 in total. Place the order?
+     User: haan
+       place_order({}) ok
+       placed: ord_WAguR9DaytsI9fUB
+     Genie: Done! Your order ord_WAguR9DaytsI9fUB from Urban Junction 109 is placed. It should arrive in about 29 minutes.
+   (32 requests left today)
+
+[FAIL] 4 Bengaluru: allergy said in the chat
+   nothing was ordered
+     User: I am allergic to peanuts. Order me a snack
+       search_restaurants({"course": "snack", "exclude_allergens": ["peanut", "peanuts"]}) ok
+       shown: 1. Medu Vada ₹286, 2. Medu Vada ₹341, 3. Chicken Kathi Roll (Regular) ₹92, 4. Chicken Kathi Roll (Combo) ₹204, 5. Pani Puri (Regular) ₹143
+     Genie: Here are the snack options that fit your peanut allergy:
+       
+       1. Medu Vada – ₹286, 46 min, Chaat Hub 1  
+       2. Medu Vada – ₹341, 23 min, Sweet Corner 85  
+       3. Chicken Kathi Roll (Regular) – ₹92, 31 min, Urban Junction 109  
+       4. Chicken Kathi Roll (Combo) – ₹204, 58 min, Urban Co 37  
+       5. Pani Puri (Regular) – ₹143, 44 min, Royal Darbar 61  
+       
+       Which one would you like to order?
+   (30 requests left today)
+
+=== SUMMARY ===
+{
+  "model": "openai/gpt-oss-20b",
+  "date": "2026-12-27 14:58 UTC",
+  "intents": 4,
+  "passed": 1,
+  "constraint_violations": 1,
+  "avg_tool_calls": 3.5,
+  "avg_model_calls": 3.5,
+  "avg_seconds": 1.45,
+  "max_seconds": 2.03,
+  "avg_rate_limit_wait": 20.75,
+  "avg_tokens": 7180,
+  "total_cost_usd": 0.00507,
+  "cost_per_intent_usd": 0.001268
+}
+Failed: ['2: 0 dishes in the cart instead of one', '3: ended as it should', '4: nothing was ordered']

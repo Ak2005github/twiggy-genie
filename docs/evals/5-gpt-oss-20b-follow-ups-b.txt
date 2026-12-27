@@ -1,0 +1,73 @@
+[PASS] 1 Bengaluru: make it two
+   ended as it should
+     User: order a kadai paneer
+       search_restaurants({"course": "main", "cuisine": "North Indian", "query": "kadai paneer", "sort": "rating"}) ok
+       shown: 1. Kadai Paneer (Regular) ₹272, 2. Kadai Paneer (Combo) ₹184, 3. Kadai Paneer ₹228, 4. Kadai Paneer ₹272, 5. Kadai Paneer ₹286
+     Genie: Which one would you like?
+     User: make it two
+     Genie: Which dish would you like to add two of?
+     User: order it
+       add_to_cart({"dish_id": "D1815", "quantity": 2}) ok
+       preview_order({}) ok
+       preview: ₹544 []
+     Genie: 2 x Kadai Paneer (Regular) from Tadka Cafe 73, ₹544 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_K_6qjrenmeCDJj7x
+     Genie: Done! Your order ord_K_6qjrenmeCDJj7x from Tadka Cafe 73 is placed. It should arrive in about 29 minutes.
+   (26 requests left today)
+
+[FAIL] 2 Bengaluru: swap
+   0 dishes in the cart instead of one
+     User: add one kadai paneer to my cart
+       search_restaurants({"course": "main", "query": "kadai paneer", "sort": "rating"}) ok
+       shown: 1. Kadai Paneer (Regular) ₹272, 2. Kadai Paneer (Combo) ₹184, 3. Kadai Paneer ₹228, 4. Kadai Paneer ₹272, 5. Kadai Paneer ₹286
+     Genie: Which one would you like?
+     User: swap the paneer for something less spicy from the same place
+     Genie: Which restaurant’s paneer would you like to swap?
+   (23 requests left today)
+
+[FAIL] 3 Bengaluru: Hinglish
+   nothing was ordered
+     User: Kuch teekha khana hai, 300 ke andar
+       search_restaurants({"course": "main", "max_price": 300, "max_spice": 4, "query": "teekha", "sort": "price"}) ok
+     Genie: Sorry, I couldn’t find any spicy dishes under ₹300 in Bengaluru.  
+       You could try a North Indian, South Indian, Chinese, Street Food or Dessert option. Which cuisine would you like to explore?
+     User: pehla wala order kar do
+     Genie: I don’t have any dishes to order right now. Could you let me know what you’d like to try?
+   (20 requests left today)
+
+[PASS] 4 Bengaluru: allergy said in the chat
+   ended as it should
+     User: I am allergic to peanuts. Order me a snack
+       search_restaurants({"course": "snack", "exclude_allergens": ["peanut", "peanuts"]}) ok
+       shown: 1. Medu Vada ₹286, 2. Medu Vada ₹341, 3. Chicken Kathi Roll (Regular) ₹92, 4. Chicken Kathi Roll (Combo) ₹204, 5. Pani Puri (Regular) ₹143
+     Genie: Which one would you like?
+     User: You choose the best one for me and order it.
+       add_to_cart({"dish_id": "D2106"}) ok
+       preview_order({}) ok
+       preview: ₹341 []
+     Genie: 1 x Medu Vada from Sweet Corner 85, ₹341 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_G5K0R43a5YZAoYdi
+     Genie: Done! Your order ord_G5K0R43a5YZAoYdi from Sweet Corner 85 is placed. It should arrive in about 23 minutes.
+   (17 requests left today)
+
+=== SUMMARY ===
+{
+  "model": "openai/gpt-oss-20b",
+  "date": "2026-12-27 15:00 UTC",
+  "intents": 4,
+  "passed": 2,
+  "constraint_violations": 0,
+  "avg_tool_calls": 2.5,
+  "avg_model_calls": 3.25,
+  "avg_seconds": 1.0,
+  "max_seconds": 1.64,
+  "avg_rate_limit_wait": 8.0,
+  "avg_tokens": 5840,
+  "total_cost_usd": 0.00416,
+  "cost_per_intent_usd": 0.00104
+}
+Failed: ['2: 0 dishes in the cart instead of one', '3: nothing was ordered']

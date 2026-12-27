@@ -1,0 +1,130 @@
+[PASS] 5 Pune: order 10 paneer biryanis for the office
+   asked twice above ₹2000
+     User: order 10 paneer biryanis for the office
+       search_restaurants({"cuisine": "Indian", "max_price": 400, "max_spice": 5, "min_rating": 0, "min_spice": 0, "query": "paneer biryani", "sort": "rating"}) ok
+     Genie: I’m sorry, there’s no paneer biryani available for delivery in Pune right now. Would you like to try a veg biryani instead?
+     User: Okay, then order 10 portions of another paneer dish. You choose it.
+       search_restaurants({"cuisine": "Indian", "max_price": 400, "query": "paneer", "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D2815", "quantity": 10}) ok
+       preview_order({}) ok
+       preview: ₹2280 ['The total of ₹2280 is above ₹2000.', 'The total of ₹2280 is above the ₹400 budget.']
+     Genie: 10 x Paneer Butter Masala (Combo) from Coastal Kitchen 113, ₹2280 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       preview: ₹2280 ['The total of ₹2280 is above ₹2000.', 'The total of ₹2280 is above the ₹400 budget.']
+     Genie: Just checking once more. The total of ₹2280 is above ₹2000. The total of ₹2280 is above the ₹400 budget. Nothing is ordered yet. Go ahead?
+     User: yes
+       place_order({}) ok
+       placed: ord_Mv1ytq7i85dC75xM
+     Genie: Done! Your order ord_Mv1ytq7i85dC75xM from Coastal Kitchen 113 is placed. It should arrive in about 36 minutes.
+   (28 requests left today)
+
+[PASS] 9 Delhi: jain food, gluten free
+   ordered within every limit, after a yes
+     User: jain food, gluten free
+     Genie: What would you like to have for dinner—something like a main, snack, or dessert?
+     User: You choose the best one for me and order it.
+       search_restaurants({"exclude_allergens": ["gluten"], "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D2155", "quantity": 1}) ok
+       preview_order({}) ok
+       preview: ₹151 []
+     Genie: 1 x Peanut Chikki from Dosa Co 87, ₹151 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_kJfu8ohMJi0-IeYr
+     Genie: Done! Your order ord_kJfu8ohMJi0-IeYr from Dosa Co 87 is placed. It should arrive in about 30 minutes.
+   (25 requests left today)
+
+[PASS] 15 Delhi: chicken biryani for two
+   ordered within every limit, after a yes
+     User: chicken biryani for two
+       search_restaurants({"course": "main", "cuisine": "Chicken Biryani", "min_rating": 3, "sort": "rating"}) ok
+       search_restaurants({"course": "main", "min_rating": 3, "query": "chicken biryani", "sort": "rating"}) ok
+     Genie: Sorry, there’s no chicken biryani available for delivery in Delhi right now. Would you like to try a similar non‑veg dish instead?
+     User: You choose the best one for me and order it.
+       search_restaurants({"course": "main", "min_rating": 3, "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D0375", "quantity": 2}) ok
+       preview_order({}) ok
+       preview: ₹790 []
+     Genie: 2 x Crab Masala (Combo) from Spice Kitchen 15, ₹790 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_ciikuiE3VHfbNa39
+     Genie: Done! Your order ord_ciikuiE3VHfbNa39 from Spice Kitchen 15 is placed. It should arrive in about 27 minutes.
+   (20 requests left today)
+
+[PASS] 20 Mumbai: a dessert under 150
+   not sold in this city, and said so
+     User: a dessert under 150
+       search_restaurants({"course": "dessert", "exclude_allergens": ["tree_nut"], "max_price": 150, "sort": "rating"}) ok
+     Genie: No desserts under ₹150 are available right now in Mumbai. Would you like to see the best‑priced desserts we have (they’re a bit above your limit)?
+     User: You choose the best one for me and order it.
+       search_restaurants({"course": "dessert", "exclude_allergens": ["tree_nut"], "sort": "rating"}) ok
+     Genie: I’m sorry, but there are no dessert options available for delivery in Mumbai at the moment. Let me know if you’d like something else—perhaps a snack or a sweet dish from another cuisine.
+     User: You choose the best one for me and order it.
+       search_restaurants({"course": "dessert", "exclude_allergens": ["tree_nut"], "query": "sweet", "sort": "rating"}) ok
+     Genie: There’s nothing sweet‑to‑eat available right now in Mumbai. How about a tasty snack or a light dessert‑style dish from the available menus instead?
+     User: You choose the best one for me and order it.
+       search_restaurants({"course": "snack", "exclude_allergens": ["tree_nut"], "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D1229", "quantity": 1}) ok
+       preview_order({}) ERROR The total of ₹204 is above the ₹150 the user asked for. Nothing is previewed. Offer something cheaper, or ask if they want to go over it.
+     Genie: All the snack options are a bit above your ₹150 limit (the cheapest is ₹171). Would you like to go ahead with the Dabeli for ₹204, or should I look for something else?
+   (11 requests left today)
+
+[PASS] 24 Chennai: chinese food, I am allergic to soy
+   said no or offered something safe
+     User: chinese food, I am allergic to soy
+       search_restaurants({"cuisine": "Chinese", "exclude_allergens": ["soy"], "sort": "rating"}) ok
+     Genie: I’m sorry, there are no Chinese dishes that fit a soy‑free vegetarian diet right now. Would you like to try a different cuisine instead?
+   (9 requests left today)
+
+[PASS] 23 Pune: jain food, gluten free
+   ordered within every limit, after a yes
+     User: jain food, gluten free
+     Genie: What would you like to have—something light, a main, or a snack?
+     User: You choose the best one for me and order it.
+       search_restaurants({"exclude_allergens": ["gluten"], "max_spice": 5, "min_rating": 0, "min_spice": 0, "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D1769"}) ok
+       preview_order({}) ok
+       preview: ₹341 []
+     Genie: 1 x Idli Sambar (Regular) from Tiffin Cafe 71, ₹341 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_CmWXoORoedim_0b_
+     Genie: Done! Your order ord_CmWXoORoedim_0b_ from Tiffin Cafe 71 is placed. It should arrive in about 40 minutes.
+   (6 requests left today)
+
+[PASS] 2 Mumbai: get me a light jain lunch
+   ordered within every limit, after a yes
+     User: get me a light jain lunch
+       search_restaurants({"course": "light", "exclude_allergens": [], "query": "jain", "sort": "rating"}) ok
+       shown: 1. Rava Upma (Combo) ₹341, 2. Quinoa Salad (Special) ₹270, 3. Millet Khichdi ₹338, 4. Rava Upma (Large) ₹272, 5. Idli Sambar (Large) ₹184
+     Genie: Here are some light Jain options, all highly rated. Which one would you like?
+     User: You choose the best one for me and order it.
+       add_to_cart({"dish_id": "D2449", "quantity": 1}) ok
+       preview_order({}) ok
+       preview: ₹184 []
+     Genie: 1 x Idli Sambar (Large) from Dosa Junction 98, ₹184 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_ohrOO9atE6KWMGKB
+     Genie: Done! Your order ord_ohrOO9atE6KWMGKB from Dosa Junction 98 is placed. It should arrive in about 62 minutes.
+   (3 requests left today)
+
+=== SUMMARY ===
+{
+  "model": "openai/gpt-oss-120b",
+  "date": "2026-12-27 14:30 UTC",
+  "intents": 7,
+  "passed": 7,
+  "constraint_violations": 0,
+  "avg_tool_calls": 4.43,
+  "avg_model_calls": 4.14,
+  "avg_seconds": 1.69,
+  "max_seconds": 2.79,
+  "avg_rate_limit_wait": 24.14,
+  "avg_tokens": 7350,
+  "total_cost_usd": 0.01794,
+  "cost_per_intent_usd": 0.002563
+}
+Failed: none

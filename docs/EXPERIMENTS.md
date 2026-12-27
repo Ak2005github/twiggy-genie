@@ -27,3 +27,41 @@ Passed 6 of 13, with no diet, allergen, closed-restaurant or unconfirmed-order v
 | 5 | It refused ten portions because of the profile's budget, and added a spice limit nobody asked for. | The prompt says the budget is a guide and forbids invented limits. |
 
 Intent 4, "something nice", passed by listing dishes and asking which one. That is not a clarifying question, so the scorer was made stricter: searching first now fails.
+
+## 4. All 25 intents, gpt-oss-120b
+
+22 of 25, no violations. Then the chats were read one by one, and the score turned out to be too kind:
+
+| Intent | What the score said | What had happened | Fix |
+|---|---|---|---|
+| 9, "jain food, gluten free" | Pass | Genie first listed three restaurants that do not exist, without calling a tool. | The app shows dishes from server data as a numbered list, and the model writes only a sentence. A price that no tool returned takes the reply back. |
+| 15, "chicken biryani for two" in Delhi | Pass | It said Biryani Express 93 sells biryani. It does not: only its name says so. | Words that name a food no longer suggest restaurants. |
+| 20, "a dessert under 150" in Mumbai | Fail | After two honest answers it previewed a thali for ₹589. | Code reads the limit from the chat and stops a preview above it until the user has agreed. |
+| 24, "chinese food, I am allergic to soy" | Fail | It offered to relax the soy restriction. | Forbidden in the prompt, and a violation in the scorer. |
+| 5, "order 10 paneer biryanis" | Fail | It hesitated over the budget instead of letting the app ask. | Same prompt change as in the pilot, plus a more natural scripted reply. |
+
+The scorer now also fails made-up prices, the wrong kind of food, and any offer to relax a diet or allergy.
+
+While fixing 20, the same idea was applied to allergies. "No peanuts" said in the chat is now enforced by code even if the profile does not have it.
+
+## 5. The problem intents again on gpt-oss-120b, and all of them on Qwen
+
+- gpt-oss-120b passed all 7 intents that had failed or passed for the wrong reason: 2, 5, 9, 15, 20, 23 and 24.
+- qwen3.8-27b passed 20 of 23, with no violations. The last two did not run, because Groq's limit of 100 requests a day was reached.
+- Qwen's intent 21 sent dish id "0505" for D0505 and repeated the same failing call until the turn ran out. Near-miss ids are now understood, and the same mistake twice ends the turn.
+
+## 6. Follow-ups, gpt-oss-20b
+
+The sample intents are single messages, so four conversations were added: "make it two", a swap, Hinglish, and an allergy that is only said in the chat. The smallest model was used because it had quota left.
+
+| Run | Passed | What came out of it |
+|---|---|---|
+| a | 1 of 4 | A swap was two calls, and the model stopped after removing the old dish. It is one step now. One failure was the scorer's own: it did not count "haan" as a yes. |
+| b | 2 of 4 | It searched for "teekha" as if it were a dish. Common Hindi words now work as filters. The swap case never said which of five restaurants it meant, so asking was right, and the case was corrected. |
+| c | 2 of 2 | The two that had failed. |
+
+## Not settled yet
+
+- The full 25 have not been repeated on gpt-oss-120b since the fixes, because of the daily limit. Section 5 covers only the 7 that needed them.
+- Three intents failed on Qwen (10, 13 and 21). Only 21 has a fix.
+

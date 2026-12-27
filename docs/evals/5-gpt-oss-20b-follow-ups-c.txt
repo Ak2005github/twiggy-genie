@@ -1,0 +1,50 @@
+[PASS] 2 Bengaluru: swap
+   ended as it should
+     User: add one Kadai Paneer (Regular) from Tadka Cafe 73 to my cart
+       search_restaurants({"course": "main", "cuisine": "North Indian", "query": "Kadai Paneer", "sort": "rating"}) ok
+       add_to_cart({"dish_id": "D1815", "quantity": 1}) ok
+       preview_order({}) ok
+       preview: ₹272 []
+     Genie: 1 x Kadai Paneer (Regular) from Tadka Cafe 73, ₹272 in total. Place the order?
+     User: swap the paneer for something less spicy from the same place
+       get_menu({"restaurant_id": "R073"}) ok
+       add_to_cart({"dish_id": "D1816", "instead_of": "D1815"}) ok
+       preview_order({}) ok
+       preview: ₹409 []
+     Genie: 1 x Kadai Paneer (Large) from Tadka Cafe 73, ₹409 in total. Place the order?
+   (13 requests left today)
+
+[PASS] 3 Bengaluru: Hinglish
+   ended as it should
+     User: Kuch teekha khana hai, 300 ke andar
+       search_restaurants({"course": "main", "max_price": 300, "max_spice": 4, "query": "teekha", "sort": "price"}) ok
+       shown: 1. Pav Bhaji (Large) ₹114, 2. Pav Bhaji (Combo) ₹170, 3. Kadai Paneer (Combo) ₹184, 4. Chole Bhature (Special) ₹272, 5. Mysore Masala Dosa (Regular) ₹272
+     Genie: Which one would you like?
+     User: pehla wala order kar do
+       add_to_cart({"dish_id": "D1511", "quantity": 1}) ok
+       preview_order({}) ok
+       preview: ₹114 []
+     Genie: 1 x Pav Bhaji (Large) from Royal Darbar 61, ₹114 in total. Place the order?
+     User: haan
+       place_order({}) ok
+       placed: ord_KO-bVrlLXcLnXHbG
+     Genie: Done! Your order ord_KO-bVrlLXcLnXHbG from Royal Darbar 61 is placed. It should arrive in about 42 minutes.
+   (10 requests left today)
+
+=== SUMMARY ===
+{
+  "model": "openai/gpt-oss-20b",
+  "date": "2026-12-27 15:01 UTC",
+  "intents": 2,
+  "passed": 2,
+  "constraint_violations": 0,
+  "avg_tool_calls": 5,
+  "avg_model_calls": 3.5,
+  "avg_seconds": 1.21,
+  "max_seconds": 1.27,
+  "avg_rate_limit_wait": 3.5,
+  "avg_tokens": 7223,
+  "total_cost_usd": 0.00254,
+  "cost_per_intent_usd": 0.001272
+}
+Failed: none

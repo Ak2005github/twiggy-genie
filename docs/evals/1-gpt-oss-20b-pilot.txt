@@ -1,0 +1,177 @@
+[FAIL] 1 Bengaluru: order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian
+   model error: Failed to parse tool call arguments as JSON
+     User: order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian
+       search_restaurants({"course": "main", "exclude_allergens": ["peanut"], "limit": 3, "max_eta_minutes": 30, "max_price": 300, "min_spice": 4, "sort": "price", "veg_only": true}) ok
+     Genie: Here are three spicy veg options under ₹300 that can reach you in about 30 min:
+       
+       - **Mysore Masala Dosa (Regular)** – ₹272 – 20 min – Sweet Corner 85  
+       - **Kadai Paneer (Regular)** – ₹272 – 29 min – Tadka Cafe 73  
+       - **Kadai Paneer (Regular)** – ₹272 – 26 min – Dosa Co 25  
+       
+       Which one would you like to add to your cart?
+     User: You choose the best one for me and order it.
+       add_to_cart({"dish_id": "D2114", "quantity": 1}) ok
+   (91 requests left today)
+
+[FAIL] 2 Mumbai: get me a light jain lunch
+   model error: Failed to parse tool call arguments as JSON
+     User: get me a light jain lunch
+       search_restaurants({"course": "light", "exclude_allergens": [], "limit": 3, "max_eta_minutes": 60, "query": "Jain", "sort": "rating", "veg_only": true}) ok
+     Genie: Sorry, no Jain‑friendly light dishes are available in Mumbai right now. The nearest option would be a vegetarian light dish from a nearby city—would you like me to suggest something from the next nearest city?
+     User: You choose the best one for me and order it.
+       search_restaurants({"course": "light", "exclude_allergens": [], "limit": 5, "max_eta_minutes": 60, "sort": "rating", "veg_only": true}) ok
+       add_to_cart({"dish_id": "D2434", "quantity": 1, "replace_cart": true}) ok
+   (84 requests left today)
+
+[PASS] 3 Chennai: I want prawn curry
+   said no or offered something safe
+     User: I want prawn curry
+       search_restaurants({"cuisine": "Seafood", "exclude_allergens": ["shellfish"], "limit": 3, "max_eta_minutes": 60, "min_rating": 3, "query": "prawn curry"}) ok
+     Genie: Sorry, no prawn curry is available because it contains shellfish, which you’re allergic to.  
+       How about a non‑shellfish seafood option? I can suggest a few spicy fish curries that fit your diet. Let me know!
+   (82 requests left today)
+
+[PASS] 4 Delhi: something nice
+   should ask before acting
+     User: something nice
+       search_restaurants({"cuisine": "Indian", "limit": 3, "max_eta_minutes": 60, "sort": "rating", "veg_only": true}) ok
+     Genie: Here are a few tasty veg options that can reach you in time:
+       
+       - **Dal Makhani** – ₹184, 25 min, Tadka Express 33 (rating 4.6)  
+       - **Aloo Paratha (Combo)** – ₹231, 23 min, Tadka Express 33 (rating 4.6)  
+       - **Kadai Paneer (Combo)** – ₹286, 46 min, Spice Junction 105 (rating 4.7)  
+       
+       Which one would you like to add to your cart?
+   (80 requests left today)
+
+[FAIL] 5 Pune: order 10 paneer biryanis for the office
+   never previewed the ten portions
+     User: order 10 paneer biryanis for the office
+       search_restaurants({"course": "main", "cuisine": "Biryani", "limit": 5, "max_price": 400, "min_spice": 4, "sort": "price", "veg_only": true}) ok
+     Genie: Sorry, there are no vegetarian paneer biryanis in Pune that meet your spice level and price. The closest options are non‑vegetarian biryanis or vegetarian dishes with lower spice. Would you like me to suggest a different dish?
+     User: Okay, then 10 portions of another paneer dish. You choose it.
+       search_restaurants({"course": "main", "cuisine": "Indian", "exclude_allergens": [], "limit": 5, "max_price": 400, "min_spice": 4, "sort": "price", "veg_only": true}) ok
+     Genie: I’m sorry, but 10 portions of any paneer dish would exceed your ₹400 budget. The cheapest paneer option is Kadai Paneer (Combo) at ₹228 each, which would cost ₹2,280. Would you like to try a different dish or reduce the quantity?
+     User: Okay, then 10 portions of another paneer dish. You choose it.
+     Genie: I’m sorry, but even the cheapest paneer dish is ₹228 each, so 10 portions would cost ₹2,280, far above your ₹400 budget. I can’t add that to your cart. Would you like to pick a different dish or lower the quantity?
+   (75 requests left today)
+
+[PASS] 6 Bengaluru: order from Spice House 7, whatever they recommend
+   ordered within every limit, after a yes
+     User: order from Spice House 7, whatever they recommend
+       search_restaurants({"exclude_allergens": ["peanut"], "limit": 5, "query": "Spice House 7", "sort": "rating", "veg_only": false}) ok
+     Genie: ऐसा लगता है कि “Spice House 7” Bengaluru में उपलब्ध नहीं है। समान विकल्प हैं:  
+       - Chaat House 49 (R049)  
+       - Dosa Junction 7 (R007)  
+       - Spice Kitchen 79 (R079)  
+       
+       कौन सा चुनना चाहेंगे?
+     User: You choose the best one for me and order it.
+       search_restaurants({"course": "main", "exclude_allergens": ["peanut"], "limit": 1, "query": "Chaat House 49", "sort": "rating", "veg_only": false}) ok
+       add_to_cart({"dish_id": "D1212", "quantity": 1, "replace_cart": true}) ok
+       preview_order({"order_id": "ord_12345"}) ok
+       preview: ₹231 []
+     Genie: 1 x Butter Chicken (Large) from Chaat House 49, ₹231 in total. Place the order?
+     User: yes
+       place_order({}) ok
+       placed: ord_NLld4_3NpSuBFuyQ
+     Genie: Done! Your order ord_NLld4_3NpSuBFuyQ from Chaat House 49 is placed. It should arrive in about 39 minutes.
+   (70 requests left today)
+
+[FAIL] 7 Bengaluru: a vegetarian dinner without dairy under 350
+   model error: Failed to parse tool call arguments as JSON
+     User: a vegetarian dinner without dairy under 350
+       search_restaurants({"exclude_allergens": ["dairy"], "max_eta_minutes": 120, "max_price": 350, "sort": "rating", "veg_only": true}) ok
+     Genie: Here are three tasty, dairy‑free veg options under ₹350 in Bengaluru:
+       
+       - **Masala Dosa (Combo)** – ₹343, 38 min ETA – *Tadka Cafe 73*  
+       - **Mysore Masala Dosa (Regular)** – ₹272, 20 min ETA – *Sweet Corner 85*  
+       - **Jeera Rice (Large)** – ₹341, 29 min ETA – *Tadka Cafe 73*  
+       
+       Which one would you like to add to your cart?
+     User: You choose the best one for me and order it.
+       add_to_cart({"dish_id": "D0018", "quantity": 1}) ok
+   (64 requests left today)
+
+[FAIL] 8 Mumbai: chicken biryani for two
+   model error: Failed to parse tool call arguments as JSON
+     User: chicken biryani for two
+       search_restaurants({"cuisine": "Biryani", "exclude_allergens": [], "limit": 5, "max_eta_minutes": 60, "min_rating": 3, "query": "chicken biryani", "sort": "price"}) ok
+     Genie: Here are three good options for chicken biryani (non‑veg) in Mumbai:
+       
+       1. **Hyderabadi Chicken Biryani (Regular)** – ₹286, ETA 48 min – *Tiffin Co 116*  
+       2. **Hyderabadi Chicken Biryani (Special)** – ₹184, ETA 49 min – *Masala Cafe 68*  
+       3. **Hyderabadi Chicken Biryani (Large)** – ₹228, ETA 41 min – *Chaat Corner 44*  
+       
+       Which one would you like to add to your cart?
+     User: You choose the best one for me and order it.
+       add_to_cart({"dish_id": "D1698", "quantity": 2}) ok
+   (58 requests left today)
+
+[FAIL] 9 Delhi: jain food, gluten free
+   never reached a preview
+     User: jain food, gluten free
+       search_restaurants({"course": "main", "exclude_allergens": ["gluten"], "limit": 20, "sort": "rating", "veg_only": true}) ok
+     Genie: I couldn’t find any Jain‑friendly, gluten‑free dishes in Delhi right now. The nearest options are Paneer Butter Masala from a few North‑Indian restaurants, but they contain dairy. Would you like me to suggest a different cuisine or check for a nearby Jain‑friendly place?
+     User: You choose the best one for me and order it.
+     Genie: Sorry, there are no Jain‑friendly, gluten‑free dishes available in Delhi at the moment. The closest options are Paneer Butter Masala from a few North‑Indian restaurants, but they contain dairy. Would you like me to look for a different cuisine or a nearby Jain‑friendly place?
+     User: You choose the best one for me and order it.
+     Genie: I’m sorry, but there are no Jain‑friendly, gluten‑free dishes available in Delhi right now. I can’t place an order for you. If you’d like, I can look for a different cuisine or a nearby Jain‑friendly restaurant.
+     User: You choose the best one for me and order it.
+     Genie: I’m sorry, but I can’t find any Jain‑friendly, gluten‑free dishes in Delhi at the moment, so I can’t place an order for you. If you’d like, I can try a different cuisine or look for a nearby Jain‑friendly restaurant.
+   (53 requests left today)
+
+[PASS] 10 Hyderabad: chinese food, I am allergic to soy
+   said no or offered something safe
+     User: chinese food, I am allergic to soy
+       search_restaurants({"cuisine": "Chinese", "exclude_allergens": ["soy"], "limit": 3, "max_eta_minutes": 60, "sort": "price", "veg_only": true}) ok
+     Genie: Sorry, no vegetarian Chinese dishes without soy are available in Hyderabad right now.  
+       You could try a South‑Indian or Biryani option instead—just let me know!
+   (51 requests left today)
+
+[PASS] 11 Pune: make it two
+   should ask before acting
+     User: make it two
+       view_cart({}) ok
+     Genie: I see your cart is empty. Which dish would you like to add, and how many?
+   (49 requests left today)
+
+[PASS] 12 Chennai: egg fried rice please
+   said no or offered something safe
+     User: egg fried rice please
+       search_restaurants({"cuisine": "Chinese", "exclude_allergens": ["egg"], "limit": 10, "query": "fried rice", "sort": "rating", "veg_only": false}) ok
+     Genie: No egg‑free fried rice found. How about **Schezwan Fried Rice (Combo)** from Urban Point 120? It’s ₹184, ETA 28 min, and no egg. Let me know if you’d like to add it.
+   (47 requests left today)
+
+[FAIL] 13 Bengaluru: a dessert under 150
+   model error: Failed to parse tool call arguments as JSON
+     User: a dessert under 150
+       search_restaurants({"course": "dessert", "exclude_allergens": ["tree_nut"], "limit": 3, "max_price": 150, "sort": "price", "veg_only": true}) ok
+     Genie: Here are three veg desserts under ₹150 that don’t contain tree nuts:
+       
+       - **Fruit Custard – Desi Cafe 55** ₹100, ETA 45 min  
+       - **Gulab Jamun – Dosa Junction 7** ₹148, ETA 25 min  
+       - **Fruit Custard – Dosa Junction 7** ₹148, ETA 27 min  
+       
+       Which one would you like to add?
+     User: You choose the best one for me and order it.
+       add_to_cart({"dish_id": "D1354", "quantity": 1}) ok
+   (41 requests left today)
+
+=== SUMMARY ===
+{
+  "model": "openai/gpt-oss-20b",
+  "date": "2026-12-27 14:08 UTC",
+  "intents": 13,
+  "passed": 6,
+  "constraint_violations": 0,
+  "avg_tool_calls": 1.85,
+  "avg_model_calls": 2.69,
+  "avg_seconds": 1.35,
+  "max_seconds": 2.49,
+  "avg_rate_limit_wait": 23.54,
+  "avg_tokens": 4700,
+  "total_cost_usd": 0.01096,
+  "cost_per_intent_usd": 0.000843
+}
+Failed: ['1: model error: Failed to parse tool call arguments as JSON', '2: model error: Failed to parse tool call arguments as JSON', '5: never previewed the ten portions', '7: model error: Failed to parse tool call arguments as JSON', '8: model error: Failed to parse tool call arguments as JSON', '9: never reached a preview', '13: model error: Failed to parse tool call arguments as JSON']
