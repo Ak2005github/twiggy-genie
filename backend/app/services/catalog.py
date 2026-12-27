@@ -110,8 +110,9 @@ class SearchFilters(BaseModel):
 
 # --- text matching ---------------------------------------------------------
 
-_FILLER = {"khana", "kuch", "a", "an", "and", "any", "dish", "dishes", "food", "for", "from", "i", "me", "of",
-           "order", "please", "restaurant", "some", "something", "the", "want", "with"}  # fmt: skip
+_FILLER = {"a", "an", "and", "any", "dish", "dishes", "food", "for", "from", "i", "khana", "kuch",
+           "me", "of", "order", "please", "restaurant", "some", "something", "the", "want",
+           "with"}  # fmt: skip
 
 
 def _words(text: str) -> list[str]:
