@@ -164,10 +164,12 @@ export function ToolLine({ tool }: { tool: Tool }) {
     track_order: "Checked the order",
     cancel_order: "Cancelled the order",
   };
+  if (tool.output.includes("NOT_CHOSEN")) said[tool.name] = "Waited for you to choose a dish";
+  const shown = tool.ok || tool.output.includes("NOT_CHOSEN");
   return (
-    <details className={tool.ok ? "tool" : "tool refused"}>
+    <details className={shown ? "tool" : "tool refused"}>
       <summary>
-        {tool.ok ? (said[tool.name] ?? tool.name) : `Refused: ${tool.name.replaceAll("_", " ")}`}
+        {shown ? (said[tool.name] ?? tool.name) : `Refused: ${tool.name.replaceAll("_", " ")}`}
       </summary>
       <code>
         {tool.name}({JSON.stringify(tool.arguments)}) took {tool.seconds.toFixed(2)} s

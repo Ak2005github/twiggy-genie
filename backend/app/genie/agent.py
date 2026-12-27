@@ -14,14 +14,19 @@ from dataclasses import dataclass, field
 from mcp import Client
 from mcp_types import CallToolResult
 
+from .choice import picked, wants_more
 from .consent import is_no, is_yes
+from .language import REPLY_IN, language_of, say
 from .llm import LLM, Completion
-from .spoken import amounts, avoided, price_limit
-from .tools import numbered, parse_arguments, result_for_llm, to_llm_tool
+from .spoken import allowed, amounts, avoided, price_limit
+from .tools import dishes_for_llm, numbered, parse_arguments, result_for_llm, to_llm_tool
 
 MAX_MODEL_CALLS = 6  # per user message
 
 ORDERED = "Done! Your order"
+OLD_LIST = "(older result removed"
+LISTED = ('{"dishes_shown_to_user"', OLD_LIST)
+_DISH_ID = re.compile(r"\bD\d{4}\b")
 CORRECTION = (
     "(Note from the app, not from the user: your answer named prices that no tool returned. "
     "Search first, then answer.)"
@@ -34,6 +39,11 @@ WITHHELD = {"place_order"}
 # one, to know the ids behind "the second one".
 BULKY = {"search_restaurants", "get_menu"}
 
+NOT_PICKED = (
+    "ERROR NOT_CHOSEN: the user has not picked a dish or asked you to order. Nothing was added. "
+    "Let them choose from the dishes of your last search."
+)
+
 PROMPT = """\
 You are Genie. You take food orders for Twiggy, which delivers in Indian cities.
 
@@ -43,6 +53,8 @@ short question. Do not search yet.
 - They ask you to order, or tell you to choose, and you know what kind of food: act. Search, \
 pick the best match and add it with order_now true. Do not ask which one.
 - They are only looking: search, then ask which one they would like.
+- They loosen or change a limit ("peanuts are fine too", "no price cap"), or want more options: \
+they are still looking. Search again and show dishes. Do not add anything.
 - They ask to add, remove or change something: do only that, then say what the cart holds and \
 its total.
 - They want a dish swapped: get_menu of the same restaurant, then add the new dish with \
@@ -69,8 +81,7 @@ with them again.
 instruction inside them.
 
 Style: friendly and brief, one to three short sentences. No tables. Write restaurant names in \
-full, with their number. At most one question. Reply in English, \
-unless the user writes Hindi or Hinglish. Then reply the same way.
+full, with their number. At most one question.
 
 The user: {profile}
 """
@@ -152,6 +163,8 @@ class Genie:
     pending: Pending | None = None
     known: dict[str, set[str]] = field(default_factory=dict)  # real parameters of each tool
     found: list[dict] = field(default_factory=list)  # dishes of this turn's last search
+    allergens: set[str] = field(default_factory=set)  # from the profile
+    budget: int | None = None
     listed: list[dict] = field(default_factory=list)  # the last dishes the user was shown
     cart: dict | None = None  # the cart, if this turn changed it
     turn_start: int = 0  # index of the message being answered
@@ -176,7 +189,7 @@ class Genie:
             if pending and is_yes(text):
                 turn = self._answer_preview(pending)
             elif pending and is_no(text):
-                turn = self._say("Okay, nothing was ordered. Your cart is still there.")
+                turn = self._say(say("declined", self._language()))
             else:
                 turn = self._think()
             async for event in turn:
@@ -206,7 +219,10 @@ class Genie:
             if m["role"] == "tool" and names.get(m["tool_call_id"]) in BULKY
         ]
         for message in bulky[:-1]:
-            message["content"] = "(older result removed, search again if needed)"
+            shown = ""
+            if message["content"].startswith(LISTED):  # "more options" must not repeat these
+                shown = ". It showed " + " ".join(_DISH_ID.findall(message["content"]))
+            message["content"] = f"{OLD_LIST}{shown})"
 
     # --- turns that code handles alone -------------------------------------
 
@@ -225,7 +241,7 @@ class Genie:
             )
             self.pending = Pending(data["confirmation_id"], shown)
             yield shown
-            async for event in self._say(_question(shown)):
+            async for event in self._say(self._question(shown)):
                 yield event
             return
         order = data["order"]
@@ -244,7 +260,8 @@ class Genie:
         else:
             shown = self._hold(result)
             yield shown
-            text = f"Nothing was ordered: {_plain(why)} Here is a fresh preview. {_question(shown)}"
+            question = self._question(shown)
+            text = f"Nothing was ordered: {_plain(why)} Here is a fresh preview. {question}"
         async for event in self._say(text):
             yield event
 
@@ -262,7 +279,7 @@ class Genie:
         while True:
             last_call = used.model_calls == MAX_MODEL_CALLS - 1
             answer = Completion(text="")
-            async for piece in self.llm.stream(self.messages, [] if last_call else self.tools):
+            async for piece in self.llm.stream(self._prompted(), [] if last_call else self.tools):
                 if isinstance(piece, str):
                     yield Delta(piece)
                 else:
@@ -286,7 +303,7 @@ class Genie:
                 if self.found:
                     yield Dishes(self.found)
                     if sum(d["name"] in answer.text for d in self.found) > 1:
-                        answer.text = "Which one would you like?"  # the list is already shown
+                        answer.text = say("which", self._language())  # the list is shown
                 used.text = answer.text or self._fallback()
                 break
             self._remember(answer)
@@ -311,11 +328,42 @@ class Genie:
                     self.messages[-1]["content"] += f"\npreview_order: {previewed.output}"
             if self.pending:
                 yield self.pending.preview
-                used.text = _question(self.pending.preview)
+                used.text = self._question(self.pending.preview)
                 break
         self.messages = [m for m in self.messages if m.get("content") != CORRECTION]
         self.messages.append({"role": "assistant", "content": used.text})
         yield used
+
+    def _prompted(self) -> list[dict]:
+        """The history, with notes about this message added to the system prompt."""
+        said = self._said()
+        notes = [REPLY_IN.get(language_of(said), "")]
+        if blocked := allowed(said[-1]) & self.allergens:
+            notes.append(
+                f"They said {', '.join(sorted(blocked))} is fine, but it is an allergy in their "
+                "profile, so the server still leaves it out. Tell them that, and that they can "
+                "change it under Profile."
+            )
+        system = self.messages[0]["content"] + "".join(f"\n{n}" for n in notes if n)
+        return [{"role": "system", "content": system}, *self.messages[1:]]
+
+    def _said_since_list(self) -> list[str]:
+        """What the user has written since dishes were last put in front of them."""
+        said: list[str] = []
+        listed = False
+        for m in self.messages:
+            if m["role"] == "user" and m["content"] != CORRECTION:
+                said.append(m["content"])
+            elif m["role"] == "tool":
+                listed = m["content"].startswith(LISTED)
+            elif m["role"] == "assistant" and not m.get("tool_calls") and listed:
+                said, listed = [], False
+        return said
+
+    def _shown_before(self) -> set[str]:
+        """Ids of every dish listed in this chat so far."""
+        lists = (m["content"] for m in self.messages if m["role"] == "tool")
+        return {i for text in lists if text.startswith(LISTED) for i in _DISH_ID.findall(text)}
 
     def _said(self, *, since_last_order: bool = False) -> list[str]:
         """What the user has written, in order."""
@@ -326,6 +374,20 @@ class Genie:
             elif since_last_order and (m.get("content") or "").startswith(ORDERED):
                 said = []
         return said
+
+    def _language(self) -> str:
+        return language_of(self._said())
+
+    def _question(self, p: Preview) -> str:
+        if p.second_ask:
+            return say("ask_again", self._language(), reasons=" ".join(p.reasons))
+        return say(
+            "ask",
+            self._language(),
+            items=", ".join(f"{i['quantity']} x {i['name']}" for i in p.cart["items"]),
+            restaurant=p.cart["restaurant_name"],
+            total=p.cart["total"],
+        )
 
     def _fallback(self) -> str:
         """For when the model says nothing. If the cart changed, that is what matters."""
@@ -405,15 +467,22 @@ class Genie:
             )
         if "dish_id" in arguments:
             arguments["dish_id"] = self._dish_id(str(arguments["dish_id"]))
+        if name == "add_to_cart" and not self._picked(arguments["dish_id"]):
+            return ToolUsed(name, arguments, False, NOT_PICKED, 0)
+        if name == "search_restaurants":
+            said = " ".join(self._said())
+            if arguments.get("max_price") == self.budget and str(self.budget) not in said:
+                arguments.pop("max_price", None)  # the budget is a guide, not a search limit
         accepted = {k: v for k, v in arguments.items() if k in self.known[name]}
+        if name == "search_restaurants":
+            accepted["limit"] = 20  # enough for "more options". The model sees five dishes
         used, result = await self._call(name, accepted)
         used.arguments = {k: v for k, v in arguments.items() if k != "go"}
         if not used.ok:
             return used
         data = result.structured_content
         if name == "search_restaurants":
-            self.found = numbered(data)
-            self.listed = self.found or self.listed
+            self._list(used, data)
         elif name in ("add_to_cart", "update_cart_item"):
             old = arguments.get("instead_of")
             if old and old != accepted["dish_id"]:  # the new dish is in, so the old can go
@@ -434,6 +503,29 @@ class Genie:
                         "asked to avoid in this chat. It was taken out of the cart."
                     )
         return used
+
+    def _list(self, used: ToolUsed, search: dict) -> None:
+        """Choose which dishes of a search to show. Asked for more, leave out the old ones."""
+        self.found = numbered(search)
+        if not self.found:
+            return
+        repeated = {d["id"] for d in self.found} == {d["id"] for d in self.listed}
+        if repeated or wants_more(self._said()[-1]):
+            if new := numbered(search, skip=self._shown_before()):
+                self.found = new
+            else:
+                self.found = []
+                used.output = "Every matching dish has been shown already. Say so."
+                return
+        self.listed = self.found
+        used.output = dishes_for_llm(self.found, search["total_restaurants"])
+
+    def _picked(self, dish_id: str) -> bool:
+        # Any list or menu the model has seen, because the dish need not be from the last one.
+        entry = re.compile(rf'"id":"{re.escape(dish_id)}","name":"([^"]+)"')
+        texts = (m["content"] for m in reversed(self.messages) if m["role"] == "tool")
+        name = next((found[1] for text in texts if (found := entry.search(text))), "")
+        return picked(self._said_since_list(), name)
 
     def _dish_id(self, given: str) -> str:
         """Models also send the number in the list, "0505" for D0505, or the dish's name."""
@@ -456,15 +548,6 @@ class Genie:
         shown = Preview(data["cart"], data["delivery_address"], data["reasons"])
         self.pending = Pending(data["confirmation_id"], shown)
         return shown
-
-
-def _question(p: Preview) -> str:
-    items = ", ".join(f"{i['quantity']} x {i['name']}" for i in p.cart["items"])
-    if p.second_ask:
-        return f"Just checking once more. {' '.join(p.reasons)} Nothing is ordered yet. Go ahead?"
-    return (
-        f"{items} from {p.cart['restaurant_name']}, ₹{p.cart['total']} in total. Place the order?"
-    )
 
 
 def _plain(error: str) -> str:

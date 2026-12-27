@@ -153,7 +153,14 @@ async def _turn(user_id: str, text: str, emit: Emit) -> None:
             ) as http,
             Client(streamable_http_client("http://twiggy/mcp", http_client=http)) as mcp,
         ):
-            genie = Genie(llm, mcp, profile, messages=list(chat.messages))
+            genie = Genie(
+                llm,
+                mcp,
+                profile,
+                messages=list(chat.messages),
+                allergens=set(user.allergens),
+                budget=user.default_budget,
+            )
             genie.pending = _load_pending(chat.pending)
             await genie.start()
             try:

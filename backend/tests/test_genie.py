@@ -20,10 +20,12 @@ from app.genie.agent import (
     ToolStarted,
     ToolUsed,
 )
+from app.genie.choice import picked
 from app.genie.consent import is_no, is_yes
+from app.genie.language import language_of
 from app.genie.llm import LLM, Completion, ToolCall
 from app.genie.service import _trim
-from app.genie.spoken import avoided, price_limit
+from app.genie.spoken import allowed, avoided, price_limit
 
 
 class ScriptedLLM:
@@ -362,6 +364,117 @@ async def test_the_list_is_not_repeated_in_the_text(connect):
         events = [e async for e in genie.ask("dosa")]
     names = [d["name"] for d in next(e for e in events if isinstance(e, Dishes)).dishes]
     assert events[-1].text == "Which one would you like?", names
+
+
+# --- looking or choosing ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["order it", "the second one", "number 3", "2", "yes", "add the idli", "you choose",
+     "pehla wala order kar do", "doosra wala", "kadai paneer", "10 dosas for the office",
+     "swap it for something mild", "mangwa do", "पहला वाला", "I'll have that", "get me lunch"],
+)  # fmt: skip
+def test_the_user_has_picked(text):
+    assert picked([text], "Kadai Paneer (Regular)")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["peanut bhi chalega and price ka koi cap nhi hai", "something spicy", "show me more",
+     "timepass khana hai, lite hona chahiye shaam ke hisab se", "is it very hot?",
+     "what about paneer", "30 minutes is fine", "200 ke andar", "cheaper please",
+     "kuch aur dikhao"],
+)  # fmt: skip
+def test_the_user_is_still_looking(text):
+    assert not picked([text], "Kadai Paneer (Regular)")
+
+
+async def test_loosening_the_search_does_not_put_a_dish_on_the_bill(connect):
+    """A real chat: "peanut bhi chalega and price ka koi cap nhi hai" ended in a preview."""
+    llm = ScriptedLLM(
+        call("search_restaurants", course="light", max_price=500),
+        say("Kaunsa chahiye?"),
+        call("search_restaurants", course="light"),
+        call("add_to_cart", dish_id="D0020", order_now=True),
+        say("Yeh aur options hain."),
+    )
+    async with connect(diet="veg", allergens=["peanut"], budget=500) as c:
+        genie, _ = await run(c, ScriptedLLM())
+        genie.llm, genie.allergens, genie.budget = llm, {"peanut"}, 500
+        first = [e async for e in genie.ask("timepass khana hai, lite hona chahiye")]
+        second = [e async for e in genie.ask("peanut bhi chalega and price ka koi cap nhi hai")]
+        cart = (await c.call_tool("view_cart", {})).structured_content
+    assert "max_price" not in tools_used(first)[0].arguments  # the budget is not a search limit
+    assert not any(isinstance(e, Preview) for e in second) and cart["items"] == []
+    a = next(e for e in first if isinstance(e, Dishes)).dishes
+    b = next(e for e in second if isinstance(e, Dishes)).dishes
+    assert not {d["id"] for d in a} & {d["id"] for d in b}  # new options, not the same five
+    system = llm.seen[-1][0]["content"]
+    assert "Hinglish" in system and "peanut is fine, but it is an allergy" in system
+
+
+async def test_more_options_until_there_are_none(connect):
+    async with connect() as c:
+        genie, _ = await run(c, ScriptedLLM())
+        seen: list[str] = []
+        for text in ["dosa", *["show me more"] * 20]:
+            genie.llm = ScriptedLLM(call("search_restaurants", query="dosa"), say("Which?"))
+            events = [e async for e in genie.ask(text)]
+            shown = [d["id"] for e in events if isinstance(e, Dishes) for d in e.dishes]
+            if not shown:
+                break
+            seen += shown
+    assert len(seen) == len(set(seen)) > 10
+    assert "shown already" in tools_used(events)[0].output
+
+
+@pytest.mark.parametrize(("course", "kinds"), [("main", 5), ("light", 2)])
+async def test_a_list_leads_with_different_dishes(connect, course, kinds):
+    """Four of five light dishes were Idli Sambar. Bengaluru sells two kinds of light dish."""
+    llm = ScriptedLLM(call("search_restaurants", course=course), say("Which?"))
+    async with connect(diet="veg") as c:
+        _, events = await run(c, llm, "food")
+    dishes = next(e for e in events if isinstance(e, Dishes)).dishes
+    assert len({d["name"].split(" (")[0] for d in dishes[:kinds]}) == kinds
+
+
+async def test_cheapest_first_means_cheapest_first(connect):
+    llm = ScriptedLLM(call("search_restaurants", sort="price"), say("Which?"))
+    async with connect() as c:
+        _, events = await run(c, llm, "cheapest food")
+    prices = [d["price"] for d in next(e for e in events if isinstance(e, Dishes)).dishes]
+    assert prices == sorted(prices)
+
+
+@pytest.mark.parametrize(
+    ("texts", "language"),
+    [
+        (["something spicy"], "English"),
+        (["timepass khana hai, lite hona chahiye shaam ke hisab se"], "Hinglish"),
+        (["kuch teekha khana hai", "yes"], "Hinglish"),
+        (["कुछ तीखा खाना है", "2"], "Hindi"),
+        (["kuch teekha khana hai", "show me something else"], "English"),
+        (["kuch teekha khana hai", "Order number 3, Rava Upma", "More options"], "Hinglish"),
+    ],
+)
+def test_language(texts, language):
+    assert language_of(texts) == language
+
+
+async def test_code_answers_in_hinglish_too(connect):
+    llm = ScriptedLLM(call("add_to_cart", dish_id="D0001", order_now=True))
+    async with connect() as c:
+        _, events = await run(c, llm, "mujhe ek masala dosa order karna hai")
+    assert events[-1].text.endswith("Order kar dein?")
+
+
+def test_a_limit_or_a_chat_allergy_can_be_taken_back():
+    assert price_limit(["under 300", "price ka koi cap nhi hai"]) is None
+    assert price_limit(["under 300", "no price limit", "ok under 500"]) == 500
+    assert avoided(["no peanuts", "peanut bhi chalega"]) == set()
+    assert avoided(["no peanuts and no soy", "soy is fine"]) == {"peanut"}
+    assert allowed("peanuts are fine") == {"peanut"} and allowed("that is fine") == set()
 
 
 # --- the yes check ---------------------------------------------------------

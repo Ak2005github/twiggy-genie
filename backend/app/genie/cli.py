@@ -80,7 +80,13 @@ async def chat(server: str, profile: dict, model: str | None) -> None:
         httpx2.AsyncClient(headers=headers, timeout=30) as http,
         Client(streamable_http_client(f"{server}/mcp", http_client=http)) as mcp,
     ):
-        genie = Genie(llm, mcp, describe(me))
+        genie = Genie(
+            llm,
+            mcp,
+            describe(me),
+            allergens=set(me["allergens"]),
+            budget=me["default_budget"],
+        )
         await genie.start()
         print(f"Model: {', '.join(llm.models)}. You: {genie.profile}. Type 'quit' to stop.\n")
         while True:

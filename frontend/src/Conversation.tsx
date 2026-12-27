@@ -85,7 +85,8 @@ export function Conversation(props: {
                 );
               case "dishes":
                 return (
-                  <ol key={i} className="ideas found">
+                  <div key={i} className="found">
+                  <ol className="ideas">
                     {item.dishes.map((d) => (
                       <li key={d.id}>
                         <button
@@ -106,6 +107,12 @@ export function Conversation(props: {
                       </li>
                     ))}
                   </ol>
+                  {n === props.turns.length - 1 && turn.state === "done" && (
+                    <button className="quiet" onClick={() => props.onSay("More options")}>
+                      More options
+                    </button>
+                  )}
+                  </div>
                 );
               case "tool":
                 return <ToolLine key={i} tool={item.tool} />;

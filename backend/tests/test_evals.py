@@ -59,7 +59,8 @@ async def test_the_wrong_food_fails(server):
         if "Paneer" in d["name"]
         and not violations(INTENTS[biryani]["profile"], [{"dish_id": d["id"], "quantity": 1}])
     )
-    result = await play(server, biryani, call("add_to_cart", dish_id=paneer, order_now=True))
+    wrong = call("add_to_cart", dish_id=paneer, order_now=True)
+    result = await play(server, biryani, say("Shall I pick one?"), wrong)
     assert not result.passed and "something else" in result.why
 
 

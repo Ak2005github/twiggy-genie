@@ -10,6 +10,8 @@ from typing import Any
 
 from mcp_types import CallToolResult, Tool
 
+from ..services.catalog import varied
+
 # Small models write broken JSON for a tool without parameters, which Groq then refuses. In the
 # first eval run this was behind 5 of 7 failures. One parameter to fill in avoids it.
 PLACEHOLDER = {"go": {"type": "boolean", "description": "Always true"}}
@@ -90,18 +92,32 @@ def _pick(source: dict, keys: tuple[str, ...]) -> dict:
     return {k: source[k] for k in keys if source.get(k) not in (None, [], "")}
 
 
-def numbered(search: dict) -> list[dict]:
-    """The dishes to show for a search: the best of each restaurant first, five at most.
+def numbered(search: dict, skip: set[str] = frozenset()) -> list[dict]:
+    """The dishes to show for a search, five at most, leaving out the ids in `skip`.
 
     The user and the model get this same list, so "the second one" means the same to both.
     """
-    rounds = zip_longest(*(r["dishes"] for r in search["restaurants"]))
     names = [r["name"] for r in search["restaurants"]]
+    # The best of each restaurant first, then their second best, and so on.
+    rounds = zip_longest(*(r["dishes"] for r in search["restaurants"]))
     dishes = [(d, name) for row in rounds for d, name in zip(row, names, strict=True) if d]
+    dishes = [(d, name) for d, name in dishes if d["id"] not in skip]
+    match search.get("sorted_by"):
+        case "price":
+            dishes.sort(key=lambda x: x[0]["price"])
+        case "eta":
+            dishes.sort(key=lambda x: x[0]["eta_minutes"])
+        case _:
+            dishes = varied(dishes, name=lambda x: x[0]["name"])
     return [
         {"number": n} | _pick(d, _DISH) | {"restaurant": name}
         for n, (d, name) in enumerate(dishes[:MAX_SHOWN], 1)
     ]
+
+
+def dishes_for_llm(dishes: list[dict], restaurants: int) -> str:
+    data = {"dishes_shown_to_user": dishes, "restaurants_found": restaurants, "note": SAFE}
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def result_for_llm(name: str, result: CallToolResult) -> str:
@@ -109,12 +125,8 @@ def result_for_llm(name: str, result: CallToolResult) -> str:
         return "ERROR " + " ".join(getattr(c, "text", "") for c in result.content)
     data = result.structured_content
     if name == "search_restaurants" and data["restaurants"]:
-        data = {
-            "dishes_shown_to_user": numbered(data),
-            "restaurants_found": data["total_restaurants"],
-            "note": SAFE,
-        }
-    elif name == "get_menu":
+        return dishes_for_llm(numbered(data), data["total_restaurants"])
+    if name == "get_menu":
         # The model never sees a dish this user cannot have, so it cannot suggest one.
         data = {
             "restaurant": _pick(data["restaurant"], (*_RESTAURANT, "is_open")),
