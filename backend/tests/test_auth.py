@@ -3,6 +3,7 @@ from sqlalchemy import select
 
 from app.errors import DomainError
 from app.models import AuthToken, User
+from app.seed import TEST_LOGINS, TEST_PASSWORD, seed_test_logins
 from app.services.profile import normalise_allergens
 
 SIGNUP = {
@@ -128,3 +129,11 @@ async def test_password_guessing_is_slowed_down(make_client):
     assert (await c.post("/api/auth/login", json=right)).status_code == 429
     other = {"email": "someone@example.com", "password": "wrong"}
     assert (await c.post("/api/auth/login", json=other)).status_code == 401
+
+
+async def test_the_published_test_logins_work_and_are_made_once(make_client, session):
+    await seed_test_logins(session)  # the app also does this at start
+    for login in TEST_LOGINS:
+        c = make_client()
+        body = {"email": login["email"], "password": TEST_PASSWORD}
+        assert (await c.post("/api/auth/login", json=body)).json()["diet"] == login["diet"]

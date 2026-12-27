@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import db
 from .config import get_settings
-from .models import Dish, DishAllergen, Restaurant
+from .models import Dish, DishAllergen, Restaurant, User
+from .security import hash_password
+from .services.profile import CITIES
 from .taxonomy import EXTRA_ALLERGENS, base_name, course_for
 
 
@@ -37,11 +39,40 @@ async def seed(session: AsyncSession) -> int:
     return len(rows)
 
 
+# Published in the README, so that judges can log in. They hold no real data.
+TEST_PASSWORD = "twiggy-test-2026"
+TEST_LOGINS = [
+    {"email": "veg@example.com", "name": "Veg tester", "diet": "veg", "allergens": ["peanut"]},
+    {"email": "nonveg@example.com", "name": "Nonveg tester", "diet": "nonveg", "allergens": []},
+]
+
+
+async def seed_test_logins(session: AsyncSession) -> None:
+    for login in TEST_LOGINS:
+        if await session.scalar(select(User.id).where(User.email == login["email"])):
+            continue
+        lat, lng = CITIES["Bengaluru"]
+        session.add(
+            User(
+                **login,
+                password_hash=await hash_password(TEST_PASSWORD),
+                default_budget=500,
+                city="Bengaluru",
+                address="Test address, MG Road, Bengaluru",
+                lat=lat,
+                lng=lng,
+            )
+        )
+    await session.commit()
+
+
 async def init_db() -> int:
     async with db.engine.begin() as conn:
         await conn.run_sync(db.Base.metadata.create_all)
     async with db.SessionLocal() as session:
-        return await seed(session)
+        loaded = await seed(session)
+        await seed_test_logins(session)
+        return loaded
 
 
 if __name__ == "__main__":
