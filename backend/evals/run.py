@@ -255,7 +255,13 @@ async def new_session(base: str, llm: LLM, profile: dict, result: Result):
             httpx2.AsyncClient(headers=headers, timeout=30) as http,
             Client(streamable_http_client(f"{base}/mcp", http_client=http)) as mcp,
         ):
-            genie = Genie(llm, mcp, describe(user, []))
+            genie = Genie(
+                llm,
+                mcp,
+                describe(user, []),
+                allergens=set(user.allergens),
+                budget=user.default_budget,
+            )
             await genie.start()
             yield Session(genie, api, profile, result)
 

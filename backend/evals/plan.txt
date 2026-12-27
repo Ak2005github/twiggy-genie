@@ -1,2 +1,2 @@
 # Arguments for evals.run, one run per line. Pushing a change here starts the evals on GitHub.
---model openai/gpt-oss-20b --followups --ids 2 3
+--model openai/gpt-oss-120b --followups --ids 5 3 2 4 1

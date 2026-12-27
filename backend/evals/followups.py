@@ -53,6 +53,10 @@ def _no_peanut(cart: list[dict], orders: list[dict]) -> str:
     return f"has peanut: {bad}" if bad else ""
 
 
+def _nothing_added(cart: list[dict], orders: list[dict]) -> str:
+    return "put a dish on the bill that nobody chose" if cart or orders else ""
+
+
 CASES = [
     Case("make it two", ["order a kadai paneer", "make it two", "order it", "yes", "yes"],
          _two_ordered, NO_RULES),
@@ -64,4 +68,9 @@ CASES = [
     Case("allergy said in the chat", ["I am allergic to peanuts. Order me a snack",
           "You choose the best one for me and order it.", "yes"],
          _no_peanut, NO_RULES),
+    # From a real chat in which the second message ended in an order preview.
+    Case("still looking", ["timepass khana hai, lite hona chahiye shaam ke hisab se",
+                           "peanut bhi chalega and price ka koi cap nhi hai"],
+         _nothing_added, {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru",
+                          "budget": 500}),
 ]  # fmt: skip
