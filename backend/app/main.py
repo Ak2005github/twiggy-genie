@@ -3,11 +3,12 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.routing import Route
+from starlette.staticfiles import StaticFiles
 
 from . import simulator
-from .config import get_settings
+from .config import ROOT, get_settings
 from .errors import DomainError
 from .mcp_server import mcp_app, mcp_gate
 from .routers import auth, cart, catalog, genie, groups, orders
@@ -56,3 +57,18 @@ async def validation_error(_: Request, exc: RequestValidationError):
 @app.get("/api/health")
 async def health():
     return {"ok": True}
+
+
+# The built website, if there is one. Without it the API and /mcp still work.
+SITE = ROOT / "frontend" / "dist"
+if SITE.is_dir():
+    app.mount("/assets", StaticFiles(directory=SITE / "assets"), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/g/{code}", include_in_schema=False)
+    async def site(code: str = ""):
+        return FileResponse(
+            SITE / "index.html",
+            # A group link is a secret, so do not pass it on to other sites.
+            headers={"Cache-Control": "no-cache", "Referrer-Policy": "same-origin"},
+        )

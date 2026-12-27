@@ -64,6 +64,26 @@ async def login(body: LoginIn, response: Response, session: AsyncSession = Depen
     return user
 
 
+@router.post("/auth/demo", response_model=ProfileOut)
+async def demo(response: Response, session: AsyncSession = Depends(get_session)):
+    """A fresh account for someone trying the app, so visitors never share a cart."""
+    lat, lng = CITIES["Bengaluru"]
+    user = User(
+        name="Guest",
+        diet="veg",
+        allergens=["peanut"],
+        default_budget=500,
+        city="Bengaluru",
+        address="Demo address, MG Road, Bengaluru",
+        lat=lat,
+        lng=lng,
+    )
+    session.add(user)
+    await session.flush()
+    await _start_session(session, response, user)
+    return user
+
+
 @router.post("/auth/logout", status_code=204)
 async def logout(request: Request, session: AsyncSession = Depends(get_session)):
     if token := token_from_request(request):

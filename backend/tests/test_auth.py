@@ -109,3 +109,9 @@ def test_allergen_we_cannot_check_is_refused():
     with pytest.raises(DomainError) as err:
         normalise_allergens(["sesame"])
     assert err.value.code == "UNKNOWN_ALLERGEN"
+
+
+async def test_demo_accounts_are_separate(make_client):
+    a, b = make_client(), make_client()
+    ids = {(await c.post("/api/auth/demo")).json()["id"] for c in (a, b)}
+    assert len(ids) == 2 and (await a.get("/api/me")).json()["diet"] == "veg"
