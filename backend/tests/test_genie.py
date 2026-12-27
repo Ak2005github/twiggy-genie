@@ -7,6 +7,7 @@ import httpx
 import pytest
 from openai import APIError, AsyncOpenAI, BadRequestError, RateLimitError
 
+from app.config import Settings
 from app.genie.agent import (
     MAX_MODEL_CALLS,
     Delta,
@@ -405,3 +406,15 @@ async def test_other_bad_requests_are_not_hidden():
     with pytest.raises(BadRequestError):
         await ask_llm(client, ["nope"])
     assert len(sent) == 1
+
+
+def test_backup_models_come_last_and_use_their_own_provider(monkeypatch):
+    settings = Settings(
+        groq_api_key="a", llm_models="big, small", backup_llm_api_key="b", backup_llm_models="other"
+    )
+    monkeypatch.setattr("app.genie.llm.get_settings", lambda: settings)
+    llm = LLM()
+    assert llm.models == ["big", "small", "other"]
+    assert llm._clients["big"] is llm._clients["small"] is not llm._clients["other"]
+    assert "openrouter" in str(llm._clients["other"].base_url)
+    assert LLM(models=["big"]).models == ["big"]  # evals measure exactly one model

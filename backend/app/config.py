@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.groq.com/openai/v1"
     # In order of preference. Later ones step in when an earlier one is rate limited.
     llm_models: str = "openai/gpt-oss-120b,openai/gpt-oss-20b"
+    # Optional second provider, used when every model above is out of quota.
+    backup_llm_api_key: SecretStr | None = None
+    backup_llm_base_url: str = "https://openrouter.ai/api/v1"
+    backup_llm_models: str = ""
 
 
 @lru_cache

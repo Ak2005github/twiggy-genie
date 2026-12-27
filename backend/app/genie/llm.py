@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
 from openai import APIError, AsyncOpenAI, RateLimitError
+from pydantic import SecretStr
 
 from ..config import get_settings
 
@@ -43,18 +44,11 @@ class LLM:
         models: list[str] | None = None,
         on_wait: Callable[[float], None] = lambda seconds: None,
     ):
-        s = get_settings()
-        if client is None:
-            if s.groq_api_key is None or not s.groq_api_key.get_secret_value():
-                raise RuntimeError("Set GROQ_API_KEY in the .env file at the root of the repo.")
-            client = AsyncOpenAI(
-                api_key=s.groq_api_key.get_secret_value(),
-                base_url=s.llm_base_url,
-                max_retries=0,  # retries happen in _open, where they can be reported
-                timeout=60,
-            )
-        self.client = client
-        self.models = models or [m.strip() for m in s.llm_models.split(",") if m.strip()]
+        if client is not None:
+            self._clients = dict.fromkeys(models or [], client)
+        else:
+            self._clients = _configured_clients(models)
+        self.models = list(self._clients)
         self.on_wait = on_wait
         self.waited = 0.0
         self.requests_left_today: str | None = None
@@ -122,7 +116,8 @@ class LLM:
                 # Picking a filter does not need long thinking, and thinking spends tokens.
                 extra["reasoning_effort"] = "low"
             try:
-                raw = await self.client.chat.completions.with_raw_response.create(
+                client = self._clients[model]
+                raw = await client.chat.completions.with_raw_response.create(
                     model=model, **params, **extra
                 )
             except RateLimitError as exc:
@@ -133,6 +128,30 @@ class LLM:
             else:
                 self.requests_left_today = raw.headers.get("x-ratelimit-remaining-requests")
                 return raw.parse(), model
+
+
+def _split(names: str) -> list[str]:
+    return [name.strip() for name in names.split(",") if name.strip()]
+
+
+def _configured_clients(models: list[str] | None) -> dict[str, AsyncOpenAI]:
+    """Each model with the client of its provider, in order of preference."""
+    s = get_settings()
+
+    def client(key: SecretStr, url: str) -> AsyncOpenAI:
+        # No retries in the client: they happen in _open, where they can be reported.
+        return AsyncOpenAI(api_key=key.get_secret_value(), base_url=url, max_retries=0, timeout=60)
+
+    if s.groq_api_key is None or not s.groq_api_key.get_secret_value():
+        raise RuntimeError("Set GROQ_API_KEY in the .env file at the root of the repo.")
+    main = client(s.groq_api_key, s.llm_base_url)
+    if models:
+        return dict.fromkeys(models, main)
+    clients = dict.fromkeys(_split(s.llm_models), main)
+    if s.backup_llm_api_key and s.backup_llm_api_key.get_secret_value():
+        backup = client(s.backup_llm_api_key, s.backup_llm_base_url)
+        clients |= dict.fromkeys(_split(s.backup_llm_models), backup)
+    return clients
 
 
 def _is_malformed_call(exc: APIError) -> bool:
