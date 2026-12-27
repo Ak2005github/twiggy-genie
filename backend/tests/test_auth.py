@@ -115,3 +115,16 @@ async def test_demo_accounts_are_separate(make_client):
     a, b = make_client(), make_client()
     ids = {(await c.post("/api/auth/demo")).json()["id"] for c in (a, b)}
     assert len(ids) == 2 and (await a.get("/api/me")).json()["diet"] == "veg"
+
+
+async def test_password_guessing_is_slowed_down(make_client):
+    c = make_client()
+    signup = SIGNUP | {"email": "guess@example.com"}
+    await c.post("/api/auth/signup", json=signup)
+    body = {"email": "guess@example.com", "password": "wrong"}
+    codes = [(await c.post("/api/auth/login", json=body)).status_code for _ in range(9)]
+    assert codes == [401] * 8 + [429]
+    right = body | {"password": signup["password"]}
+    assert (await c.post("/api/auth/login", json=right)).status_code == 429
+    other = {"email": "someone@example.com", "password": "wrong"}
+    assert (await c.post("/api/auth/login", json=other)).status_code == 401

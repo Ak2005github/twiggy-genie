@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import secrets
+import time
 from datetime import timedelta
 
 from argon2 import PasswordHasher
@@ -33,6 +34,34 @@ async def verify_password(stored: str | None, password: str) -> bool:
             return False
 
     return await asyncio.to_thread(check)
+
+
+class FailedLogins:
+    """Slows down password guessing: a few wrong tries per email, then a pause."""
+
+    LIMIT, WINDOW = 8, 300.0
+
+    def __init__(self) -> None:
+        self._times: dict[str, list[float]] = {}
+
+    def check(self, email: str) -> None:
+        recent = [t for t in self._times.get(email, []) if t > time.monotonic() - self.WINDOW]
+        self._times[email] = recent
+        if not recent:
+            del self._times[email]
+        if len(recent) >= self.LIMIT:
+            raise DomainError(
+                "TOO_MANY_TRIES", "Too many wrong passwords. Try again in 5 minutes.", 429
+            )
+
+    def add(self, email: str) -> None:
+        self._times.setdefault(email, []).append(time.monotonic())
+
+    def clear(self, email: str) -> None:
+        self._times.pop(email, None)
+
+
+failed_logins = FailedLogins()
 
 
 def _digest(token: str) -> str:

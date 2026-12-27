@@ -11,6 +11,7 @@ from ..schemas import EvalProfile, LoginIn, ProfileOut, ProfilePatch, SignupIn, 
 from ..security import (
     SESSION_COOKIE,
     current_user,
+    failed_logins,
     hash_password,
     issue_token,
     revoke_token,
@@ -57,9 +58,13 @@ async def signup(body: SignupIn, response: Response, session: AsyncSession = Dep
 
 @router.post("/auth/login", response_model=ProfileOut)
 async def login(body: LoginIn, response: Response, session: AsyncSession = Depends(get_session)):
-    user = await session.scalar(select(User).where(User.email == body.email.lower()))
+    email = body.email.lower()
+    failed_logins.check(email)
+    user = await session.scalar(select(User).where(User.email == email))
     if not await verify_password(user.password_hash if user else None, body.password):
+        failed_logins.add(email)
         raise DomainError("BAD_CREDENTIALS", "Wrong email or password.", 401)
+    failed_logins.clear(email)
     await _start_session(session, response, user)
     return user
 
