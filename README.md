@@ -10,6 +10,15 @@ Genie searches, writes the bill, and orders only after you say yes. Allergens, d
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md): what broke on real models and what changed
 - [docs/DATA_NOTES.md](docs/DATA_NOTES.md): what the dataset hides
 
+## Test logins
+
+| Email | Password | Profile |
+|---|---|---|
+| `veg@example.com` | `twiggy-test-2026` | Vegetarian, allergic to peanut, Bengaluru, budget ₹500 |
+| `nonveg@example.com` | `twiggy-test-2026` | Eats everything, no allergies, Bengaluru, budget ₹500 |
+
+**Try a demo account** on the login page makes a fresh account of your own with one click. Use that if someone else may be testing at the same time, because these two are shared.
+
 ## Get a test token
 
 ```bash
@@ -104,20 +113,23 @@ Checked with MCP Inspector, the `mcp-remote` bridge and the official Python clie
 | `track_order` | Status and history |
 | `cancel_order` | Until the kitchen starts cooking |
 
-## What is in it
+## Feature status
 
-| Area | Details |
-|---|---|
-| Accounts | Sign up, log in, profile with address, diet, allergens and budget. One-click demo account |
-| Commerce | Search with filters, menus, carts, order lifecycle with a simulator |
-| Genie | Multi-turn chat, clarifying questions, preview and yes before every order |
-| Streaming | Replies and a readable trace of every tool call |
-| Memory | "Order my usual", from past orders |
-| Live tracking | Order status and cart changes appear in the chat, whichever client caused them |
-| Voice | Speech in and out, in English and Hindi |
-| Hinglish | Genie answers in the language you use, and "haan" counts as yes |
-| Group orders | Friends add dishes to your bill from a link, without an account |
-| Time of day | Suggestions change from breakfast to late night |
+| Requirement | Status | Notes |
+|---|---|---|
+| M1 Auth and profile | Done | Sign up, log in, address, diet, allergens, budget. Carts and orders belong to one user |
+| M2 Commerce API | Done | Search filters, ETA, menus, carts, order lifecycle with a simulator, closed-restaurant rule |
+| M3 MCP server | Done | All 8 tools with typed schemas and per-user tokens, plus `update_cart_item` |
+| M4 Genie agent | Done | Multi-turn edits, one clarifying question, preview and a yes before every order |
+| M5 Guardrails in code | Done | Allergens, diet, second yes above ₹2,000, hidden instructions |
+| M6 Evals | Done, with a gap | 25 intents were run on the main model before the last fixes. See [Eval results](#eval-results) |
+| G1 Streaming and tool trace | Done | |
+| G2 Preference memory | Done | "Order my usual", from past orders |
+| G3 Live tracking | Done | Pushed into the chat with SSE |
+| Bonus: voice | Built, lightly tested | Speech in and out, in English and Hindi. Not tested with many microphones or accents |
+| Bonus: Hinglish | Done | Replies follow the user's language, and "haan" counts as yes |
+| Bonus: group orders | Done | Friends add dishes from a shared link, without an account |
+| Bonus: time of day | Done | Suggestions change from breakfast to late night. Weather is not used |
 
 **How the ETA is worked out:** preparation time of the slowest dish, plus travel. Travel is the straight-line distance times 1.3 for roads, at 25 km/h, rounded up. Totals are the sum of dish prices, with no extra fees.
 
@@ -132,10 +144,25 @@ The suite covers the API, the MCP server over real HTTP, the agent loop, and the
 
 ## Deploy
 
-`render.yaml` describes the service for Render's free plan, with the database on Neon.
+`render.yaml` describes the service for Render's free plan.
 
 1. Create a project on [Neon](https://neon.com) in Singapore and copy its connection string.
 2. On [Render](https://render.com), choose New, then Blueprint, and select this repository.
-3. Fill in `DATABASE_URL` and `GROQ_API_KEY` when asked.
+3. Fill in `DATABASE_URL` and `GROQ_API_KEY`. `BACKUP_LLM_API_KEY` is optional: a Gemini key that takes over when Groq's daily quota is used up.
+
+`DATABASE_URL=none` uses a built-in SQLite file instead. It needs no account, but is erased whenever the service restarts.
 
 A free Render service sleeps after 15 idle minutes and takes about a minute to wake up. A free uptime monitor that opens `/api/health` every 10 minutes keeps it awake.
+
+## AI usage log
+
+This project was built with a lot of help from AI, and this is what it did.
+
+| | |
+|---|---|
+| **Tool** | Claude, by Anthropic, in one long chat from 25 to 27 December 2026 |
+| **Written by Claude** | Most of the code, tests and documentation in this repository, from the brief and from my instructions |
+| **Done by me** | Chose Python, React and Groq, and the scope including every bonus feature. Set up the accounts and keys. Ran the versions on my laptop against real models and reported what went wrong |
+| **Found by using it** | The failed "Spice House 7" lookup, and the chat in which "peanut bhi chalega" went straight to the bill. Both are in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
+| **Checked by** | Automated tests on SQLite and Postgres, evals against the raw dataset, and reading the eval chats one by one, which Claude did |
+| **AI inside the product** | Genie runs on gpt-oss-120b, with Qwen, gpt-oss-20b and optionally Gemini as fallbacks |
