@@ -341,7 +341,11 @@ async def main() -> None:
 
     jobs = [partial(run_intent, intent=INTENTS[i]) for i in a.ids or list(INTENTS)[: a.limit]]
     if a.followups:
-        jobs = [partial(run_case, number=n, case=c) for n, c in enumerate(CASES, 1)]
+        jobs = [
+            partial(run_case, number=n, case=c)
+            for n, c in enumerate(CASES, 1)
+            if not a.ids or n in a.ids
+        ]
     # One model and no fallback, or the score would not belong to any model.
     llm = LLM(models=[a.model])
     results: list[Result] = []

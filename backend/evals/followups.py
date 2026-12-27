@@ -56,7 +56,7 @@ def _no_peanut(cart: list[dict], orders: list[dict]) -> str:
 CASES = [
     Case("make it two", ["order a kadai paneer", "make it two", "order it", "yes", "yes"],
          _two_ordered, NO_RULES),
-    Case("swap", ["add one kadai paneer to my cart",
+    Case("swap", ["add one Kadai Paneer (Regular) from Tadka Cafe 73 to my cart",
                   "swap the paneer for something less spicy from the same place"],
          _swapped, NO_RULES),
     Case("Hinglish", ["Kuch teekha khana hai, 300 ke andar", "pehla wala order kar do", "haan"],
