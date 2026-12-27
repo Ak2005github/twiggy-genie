@@ -302,6 +302,37 @@ async def test_a_model_that_keeps_inventing_is_cut_off(connect):
     assert "₹" not in events[-1].text
 
 
+@pytest.mark.parametrize("ref", ["2", 2, "name", "digits", "id"])
+async def test_ways_a_model_refers_to_a_listed_dish(connect, ref):
+    """Qwen kept sending "0505" for D0505 until the turn ran out."""
+    async with connect() as c:
+        genie, events = await run(
+            c, ScriptedLLM(call("search_restaurants", query="dosa"), say("Which?")), "dosa"
+        )
+        second = next(e for e in events if isinstance(e, Dishes)).dishes[1]
+        ways = {"name": second["name"], "digits": second["id"][1:], "id": second["id"]}
+        genie.llm = ScriptedLLM(call("add_to_cart", dish_id=ways.get(ref, ref)), say("Added."))
+        _ = [e async for e in genie.ask("the second one")]
+        items = (await c.call_tool("view_cart", {})).structured_content["items"]
+    if ref == "name":  # two listed dishes may share a name
+        assert items[0]["name"] == second["name"]
+    else:
+        assert items[0]["dish_id"] == second["id"]
+
+
+async def test_repeating_a_failed_call_ends_the_turn(connect):
+    llm = ScriptedLLM(*[call("add_to_cart", dish_id="nonsense")] * 6)
+    async with connect() as c:
+        _, events = await run(c, llm, "add it")
+    assert events[-1].model_calls == 2 and "another way" in events[-1].text
+
+
+async def test_a_tool_call_written_as_text_is_not_shown(connect):
+    async with connect() as c:
+        _, events = await run(c, ScriptedLLM(say("<tool_call> <function=add_to_cart>")), "add it")
+    assert "<" not in events[-1].text
+
+
 # --- the yes check ---------------------------------------------------------
 
 

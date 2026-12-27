@@ -5,6 +5,7 @@ order is placed. `preview_order` always ends the turn, code shows the preview, a
 `place_order` only when the user's very next message is a plain yes.
 """
 
+import json
 import re
 import time
 from collections.abc import AsyncIterator
@@ -59,8 +60,8 @@ Searching:
 is min_spice 4. A price they name is max_price.
 - Everything the tools return already fits the user's diet and allergies.
 - Never suggest relaxing a diet or an allergy.
-- If nothing matches, say so plainly and offer the closest thing sold in the user's city. Never \
-stretch a limit they gave without asking.
+- If nothing matches, say so plainly. Offer only what cuisines_in_city lists, because other food \
+is not sold there. Never stretch a limit they gave without asking.
 - The budget in the profile is a guide. If they ask for more, do it, and the app will check \
 with them again.
 - If a restaurant is not found, give the similar names from the tool and ask which one.
@@ -151,6 +152,7 @@ class Genie:
     pending: Pending | None = None
     known: dict[str, set[str]] = field(default_factory=dict)  # real parameters of each tool
     found: list[dict] = field(default_factory=list)  # dishes of this turn's last search
+    listed: list[dict] = field(default_factory=list)  # the last dishes the user was shown
     turn_start: int = 0  # index of the message being answered
 
     async def start(self) -> None:
@@ -160,6 +162,7 @@ class Genie:
         self.tools = [to_llm_tool(t) for t in listed if t.name not in WITHHELD]
         system = {"role": "system", "content": PROMPT.format(profile=self.profile)}
         self.messages = [system, *(m for m in self.messages if m["role"] != "system")]
+        self.listed = self._last_listed()
 
     async def ask(self, text: str) -> AsyncIterator[Event]:
         """Answer one message. Yields events as they happen, ending with a Reply."""
@@ -182,6 +185,13 @@ class Genie:
             del self.messages[before:]
             self.pending = None
             raise
+
+    def _last_listed(self) -> list[dict]:
+        """The last list in a saved chat, so "number 2" still works after a reload."""
+        for m in reversed(self.messages):
+            if m["role"] == "tool" and m["content"].startswith('{"dishes_shown_to_user"'):
+                return json.loads(m["content"])["dishes_shown_to_user"]
+        return []
 
     def _forget_old_results(self) -> None:
         names = {
@@ -247,6 +257,7 @@ class Genie:
         used = Reply(text="")
         self.found = []
         corrected = False
+        failed: set[tuple[str, str]] = set()
         while True:
             last_call = used.model_calls == MAX_MODEL_CALLS - 1
             answer = Completion(text="")
@@ -261,6 +272,9 @@ class Genie:
             used.input_tokens += answer.input_tokens
             used.output_tokens += answer.output_tokens
             if last_call or not answer.tool_calls:
+                if "<tool_call" in answer.text:  # a tool call written as text is not a reply
+                    yield Retract()
+                    answer.text = ""
                 if self._made_up(answer.text):
                     yield Retract()
                     if not corrected and not last_call:
@@ -273,12 +287,19 @@ class Genie:
                 used.text = answer.text or "Sorry, I could not finish that. Could you rephrase it?"
                 break
             self._remember(answer)
-            order_now = False
+            order_now = stuck = False
             for call in answer.tool_calls:  # in order, because cart changes build on each other
                 yield ToolStarted(call.name)
                 used_tool = await self._run(call.name, call.arguments, call.id)
                 order_now |= used_tool.ok and bool(used_tool.arguments.pop("order_now", False))
                 yield used_tool
+                if not used_tool.ok and (call.name, call.arguments) in failed:
+                    stuck = True  # the same mistake twice will not work a third time
+                elif not used_tool.ok:
+                    failed.add((call.name, call.arguments))
+            if stuck:
+                used.text = "Sorry, I got stuck on that. Could you say it another way?"
+                break
             if order_now and not self.pending:
                 yield ToolStarted("preview_order")
                 previewed = await self._preview()
@@ -370,6 +391,8 @@ class Genie:
             arguments["exclude_allergens"] = sorted(
                 {*(arguments.get("exclude_allergens") or []), *avoid}
             )
+        if "dish_id" in arguments:
+            arguments["dish_id"] = self._dish_id(str(arguments["dish_id"]))
         accepted = {k: v for k, v in arguments.items() if k in self.known[name]}
         used, result = await self._call(name, accepted)
         used.arguments = {k: v for k, v in arguments.items() if k != "go"}
@@ -378,6 +401,7 @@ class Genie:
         data = result.structured_content
         if name == "search_restaurants":
             self.found = numbered(data)
+            self.listed = self.found or self.listed
         elif name in ("add_to_cart", "update_cart_item"):
             self.pending, self.found = None, []  # the cart moved on from what was shown
             for line in data["items"]:
@@ -391,6 +415,14 @@ class Genie:
                         "asked to avoid in this chat. It was taken out of the cart."
                     )
         return used
+
+    def _dish_id(self, given: str) -> str:
+        """Models also send the number in the list, "0505" for D0505, or the dish's name."""
+        wanted = given.strip().lower()
+        for dish in self.listed:
+            if wanted in (str(dish["number"]), dish["name"].lower()):
+                return dish["id"]
+        return f"D{wanted}" if re.fullmatch(r"\d{4}", wanted) else given
 
     async def _call(self, name: str, arguments: dict) -> tuple[ToolUsed, CallToolResult]:
         started = time.perf_counter()
