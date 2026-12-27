@@ -6,6 +6,8 @@ Order food by saying what you want. Twiggy is a food delivery backend whose menu
 
 Genie searches, writes the bill, and orders only after you say yes. Allergens, diet, closed restaurants and the yes itself are enforced in code, not in the prompt.
 
+**Live:** https://twiggy-genie-yen3.onrender.com (MCP endpoint: `https://twiggy-genie-yen3.onrender.com/mcp`). After a quiet spell the first visit can take about a minute.
+
 - [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md): what broke on real models and what changed
 - [docs/DATA_NOTES.md](docs/DATA_NOTES.md): what the dataset hides
@@ -27,7 +29,7 @@ curl -X POST http://localhost:8000/api/eval/token \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
 
-This creates a fresh user with that profile and returns `{"token": "..."}`. Use it as the bearer token for `/mcp` and the REST API. With an account, create a token for yourself under Profile in the web app.
+On the live site, replace `http://localhost:8000` with `https://twiggy-genie-yen3.onrender.com`. This creates a fresh user with that profile and returns `{"token": "..."}`. Use it as the bearer token for `/mcp` and the REST API. With an account, create a token for yourself under Profile in the web app.
 
 ## Eval results
 
