@@ -18,6 +18,7 @@ from sqlalchemy.orm import contains_eager
 
 from ..errors import DomainError
 from ..models import Dish, Restaurant, User
+from ..taxonomy import base_name
 from .eta import distance_km, travel_minutes
 from .guardrails import dish_violations
 from .profile import normalise_allergens
@@ -67,6 +68,7 @@ class NearMatch(BaseModel):
 
 class SearchResult(BaseModel):
     city: str
+    sorted_by: Literal["rating", "eta", "price"] = "rating"
     restaurants: list[SearchHit]
     total_restaurants: int
     # Filled in only when nothing matched, so the agent can explain instead of guessing.
@@ -134,6 +136,8 @@ _MEANINGS: dict[str, dict] = {
     "teekha": {"min_spice": 4},
     "tikha": {"min_spice": 4},
     "halka": {"course": "light"},
+    "lite": {"course": "light"},
+    "timepass": {"course": "snack"},
     "meetha": {"course": "dessert"},
     "mitha": {"course": "dessert"},
 }
@@ -296,14 +300,31 @@ async def search(session: AsyncSession, user: User, f: SearchFilters) -> SearchR
         SearchHit(
             **restaurant_out(user, restaurants[rid]).model_dump(),
             match_count=len(by_restaurant[rid]),
-            dishes=[
-                dish_out(user, d, travel[rid])
-                for d in _one_per_name(by_restaurant[rid])[: f.dishes_per_restaurant]
-            ],
+            dishes=[dish_out(user, d, travel[rid]) for d in _pick_dishes(by_restaurant[rid], f)],
         )
         for rid in ranked[: f.limit]
     ]
-    return SearchResult(city=user.city, restaurants=hits, total_restaurants=len(ranked))
+    return SearchResult(
+        city=user.city, sorted_by=f.sort, restaurants=hits, total_restaurants=len(ranked)
+    )
+
+
+def varied(dishes: list, name: Callable = lambda d: d.name) -> list:
+    """The same dishes in the same order, but with repeats of a kind moved to the end."""
+    seen: set[str] = set()
+    first, repeats = [], []
+    for d in dishes:
+        kind = base_name(name(d))
+        (repeats if kind in seen else first).append(d)
+        seen.add(kind)
+    return first + repeats
+
+
+def _pick_dishes(dishes: list[Dish], f: SearchFilters) -> list[Dish]:
+    dishes = _one_per_name(dishes)
+    if f.sort == "rating":  # by price or time, the order itself is what was asked for
+        dishes = varied(dishes)
+    return dishes[: f.dishes_per_restaurant]
 
 
 def _one_per_name(dishes: list[Dish]) -> list[Dish]:
