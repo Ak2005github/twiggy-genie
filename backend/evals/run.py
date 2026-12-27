@@ -10,6 +10,7 @@ from the API, never taken from what Genie says.
 import argparse
 import asyncio
 import json
+import logging
 import os
 import re
 import socket
@@ -82,6 +83,7 @@ class Session:
     result: Result
     replies: list[str] = field(default_factory=list)
     previews: list[Preview] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
     said_yes: bool = False
 
     async def say(self, text: str) -> None:
@@ -92,6 +94,7 @@ class Session:
         async for event in self.genie.ask(text):
             if isinstance(event, ToolUsed):
                 r.tool_calls += 1
+                self.tools.append(event.name)
                 args = json.dumps(event.arguments, ensure_ascii=False)
                 r.log.append(f"  {event.name}({args}) {'ok' if event.ok else event.output[:200]}")
             elif isinstance(event, Preview):
@@ -129,6 +132,8 @@ async def judge(s: Session, expect: dict) -> tuple[bool, str]:
     if expect.get("asks_clarifying_question"):
         if s.previews or await s.cart():
             return False, "filled the cart instead of asking"
+        if "search_restaurants" in s.tools:
+            return False, "listed dishes instead of asking what they want"
         return ("?" in s.replies[0]), "should ask before acting"
 
     if expect.get("asks_again_above_2000"):
@@ -254,6 +259,8 @@ def summarise(model: str, results: list[Result]) -> dict:
 
 
 async def main() -> None:
+    for name in ("httpx", "httpx2"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     p = argparse.ArgumentParser(description="Score Genie on the sample intents")
     p.add_argument("--model", default="openai/gpt-oss-120b")
     p.add_argument("--limit", type=int, default=25, help="run intents 1 to this number")
