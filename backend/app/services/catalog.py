@@ -152,6 +152,11 @@ def _matches_query(words: set[str], dish: Dish) -> bool:
     )
 
 
+# These words are in restaurant names but usually mean a food. "Biryani Express 93" sells no
+# biryani, so it must not be offered to someone who asked for biryani.
+_FOOD_WORDS = {"biryani", "chaat", "dosa", "masala", "sweet", "tiffin"}
+
+
 def _similar_names(query: str | None, restaurants: list[Restaurant]) -> list[NearMatch]:
     """Names sharing a word with the query. A rare word counts for more: in "Spice House 7"
     the 7 identifies one place, while "house" fits many."""
@@ -161,7 +166,7 @@ def _similar_names(query: str | None, restaurants: list[Restaurant]) -> list[Nea
     scored = []
     for r in restaurants:
         shared = wanted & names[r.id]
-        if shared:
+        if shared - _FOOD_WORDS:
             closeness = SequenceMatcher(None, query.lower(), r.name.lower()).ratio()
             scored.append((sum(1 / frequency[w] for w in shared) + closeness, r))
     scored.sort(key=lambda s: -s[0])
@@ -286,12 +291,22 @@ async def search(session: AsyncSession, user: User, f: SearchFilters) -> SearchR
             match_count=len(by_restaurant[rid]),
             dishes=[
                 dish_out(user, d, travel[rid])
-                for d in by_restaurant[rid][: f.dishes_per_restaurant]
+                for d in _one_per_name(by_restaurant[rid])[: f.dishes_per_restaurant]
             ],
         )
         for rid in ranked[: f.limit]
     ]
     return SearchResult(city=user.city, restaurants=hits, total_restaurants=len(ranked))
+
+
+def _one_per_name(dishes: list[Dish]) -> list[Dish]:
+    """Menus repeat a name at different prices. Offer the cheapest, so a name means one dish."""
+    cheapest: dict[str, Dish] = {}
+    for d in dishes:
+        if d.name not in cheapest or d.price < cheapest[d.name].price:
+            cheapest[d.name] = d
+    chosen = {d.id for d in cheapest.values()}
+    return [d for d in dishes if d.id in chosen]
 
 
 def _explain(candidates: list[Dish], limits: dict[str, Callable[[Dish], bool]]) -> list[str]:

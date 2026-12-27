@@ -177,3 +177,20 @@ async def test_describing_words_in_the_query_become_filters(eval_user, query, ok
 async def test_an_explicit_filter_wins_over_a_word(eval_user):
     found = dishes_in(await search(await eval_user(), query="spicy", min_spice=2))
     assert any(d["spice_level"] < 4 for d in found)
+
+
+async def test_a_food_word_does_not_suggest_a_restaurant(eval_user):
+    """Delhi has no biryani, and "Biryani Express 93" there does not sell any."""
+    r = await search(await eval_user(city="Delhi"), query="chicken biryani")
+    assert r["restaurants"] == [] and r["similar_restaurant_names"] == []
+
+
+async def test_a_repeated_name_is_offered_once_at_its_lowest_price(eval_user):
+    r = await search(await eval_user(city="Pune"), query="Coastal Point 47")
+    dishes = r["restaurants"][0]["dishes"]
+    assert len({d["name"] for d in dishes}) == len(dishes)
+    for d in dishes:
+        same = [
+            x for x in DISHES.values() if x["restaurant_id"] == "R047" and x["name"] == d["name"]
+        ]
+        assert d["price"] == min(x["price"] for x in same)
