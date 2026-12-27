@@ -1,4 +1,4 @@
-# Render Blueprint. Render asks for the two secrets when the service is created.
+# Render Blueprint. Render asks for the secrets when the service is created.
 services:
   - type: web
     name: twiggy-genie
@@ -7,9 +7,13 @@ services:
     region: singapore
     healthCheckPath: /api/health
     envVars:
+      # A Postgres URL, or "none" for a small built-in database that is erased on restart.
       - key: DATABASE_URL
         sync: false
       - key: GROQ_API_KEY
+        sync: false
+      # Optional: a Gemini key, used when Groq's daily quota runs out.
+      - key: BACKUP_LLM_API_KEY
         sync: false
       - key: COOKIE_SECURE
         value: "true"

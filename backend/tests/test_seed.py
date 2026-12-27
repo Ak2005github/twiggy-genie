@@ -1,5 +1,7 @@
+import pytest
 from sqlalchemy import func, select
 
+from app.config import Settings
 from app.db import normalise_url
 from app.models import Dish, Restaurant
 from app.seed import seed
@@ -36,3 +38,9 @@ def test_neon_url_is_translated_for_asyncpg():
     assert url.startswith("postgresql+asyncpg://u:p@h.neon.tech/db?")
     assert "sslmode" not in url and "channel_binding" not in url
     assert args["ssl"] == "require"
+
+
+@pytest.mark.parametrize("value", ["none", "", "  "])
+def test_no_database_url_means_sqlite(value):
+    assert Settings(database_url=value).database_url.startswith("sqlite")
+    assert Settings(database_url=" postgresql://h/db ").database_url == "postgresql://h/db"

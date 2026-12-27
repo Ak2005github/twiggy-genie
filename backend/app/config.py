@@ -1,17 +1,18 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
+SQLITE = f"sqlite+aiosqlite:///{ROOT / 'twiggy.db'}"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
-    # SQLite keeps local setup to zero steps. Production uses Postgres.
-    database_url: str = f"sqlite+aiosqlite:///{ROOT / 'twiggy.db'}"
+    # SQLite keeps setup to zero steps. Postgres keeps the data when a host restarts the app.
+    database_url: str = SQLITE
     data_dir: Path = ROOT / "data"
     cookie_secure: bool = False
     token_ttl_days: int = 30
@@ -37,8 +38,14 @@ class Settings(BaseSettings):
     llm_models: str = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
     # Optional second provider, used when every model above is out of quota.
     backup_llm_api_key: SecretStr | None = None
-    backup_llm_base_url: str = "https://openrouter.ai/api/v1"
-    backup_llm_models: str = ""
+    backup_llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    backup_llm_models: str = "gemini-3.5-flash-lite"
+
+    @field_validator("database_url")
+    @classmethod
+    def _none_means_sqlite(cls, value: str) -> str:
+        """Hosting forms insist on a value, so "none" or a blank is a way to say "no Postgres"."""
+        return value.strip() if "://" in value else SQLITE
 
 
 @lru_cache

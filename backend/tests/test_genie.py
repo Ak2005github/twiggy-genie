@@ -23,7 +23,7 @@ from app.genie.agent import (
 from app.genie.choice import picked
 from app.genie.consent import is_no, is_yes
 from app.genie.language import language_of
-from app.genie.llm import LLM, Completion, ToolCall
+from app.genie.llm import LLM, Completion, ToolCall, _adapt
 from app.genie.service import _trim
 from app.genie.spoken import allowed, avoided, price_limit
 
@@ -724,5 +724,60 @@ def test_backup_models_come_last_and_use_their_own_provider(monkeypatch):
     llm = LLM()
     assert llm.models == ["big", "small", "other"]
     assert llm._clients["big"] is llm._clients["small"] is not llm._clients["other"]
-    assert "openrouter" in str(llm._clients["other"].base_url)
+    assert "googleapis" in str(llm._clients["other"].base_url)
     assert LLM(models=["big"]).models == ["big"]  # evals measure exactly one model
+
+
+SIGNATURE = {"google": {"thought_signature": "sig-1"}}
+
+
+async def test_gemini_calls_keep_their_signature_and_do_not_merge():
+    def part(id_, name, **more):
+        return {"index": 0, "id": id_, "function": {"name": name, "arguments": "{}"}} | more
+
+    pieces = [chunk(tool_calls=[part("a", "view_cart", extra_content=SIGNATURE)]),
+              chunk(tool_calls=[part("b", "preview_order")]), USAGE]  # fmt: skip
+    client, _ = fake_provider((200, pieces, {}))
+    _, out = await ask_llm(client, ["gemini-3.5-flash-lite"])
+    calls = out[-1].tool_calls
+    assert [(c.name, c.extra) for c in calls] == [("view_cart", SIGNATURE), ("preview_order", None)]
+
+
+def test_each_provider_gets_its_own_dialect():
+    def history(**extra):
+        fn = {"name": "view_cart", "arguments": "{}"}
+        return [{"role": "assistant", "tool_calls": [{"id": "a", "function": fn} | extra]}]
+
+    tool = {"function": {"name": "t", "parameters": {"type": "object", "properties": {
+        "n": {"type": ["integer", "null"], "exclusiveMinimum": 0, "description": "d"},
+        "s": {"type": ["string", "null"], "enum": ["x", None]}}}}}  # fmt: skip
+
+    def call_in(model, messages):
+        return _adapt({"messages": messages, "tools": [tool]}, model)
+
+    signed = history(extra_content=SIGNATURE)
+    groq = call_in("openai/gpt-oss-120b", signed)
+    assert "extra_content" not in groq["messages"][0]["tool_calls"][0] and groq["tools"] == [tool]
+    gemini = call_in("gemini-3.5-flash-lite", signed)
+    assert gemini["messages"][0]["tool_calls"][0]["extra_content"] == SIGNATURE
+    assert gemini["tools"][0]["function"]["parameters"]["properties"] == {
+        "n": {"type": "integer", "description": "d"}, "s": {"type": "string", "enum": ["x"]},
+    }  # fmt: skip
+    from_groq = call_in("gemini-3.5-flash-lite", history())["messages"][0]["tool_calls"][0]
+    assert "skip_thought" in from_groq["extra_content"]["google"]["thought_signature"]
+
+
+@pytest.mark.parametrize("status", [401, 404, 500, 503])
+async def test_a_broken_provider_hands_over_to_the_next(status):
+    broken = (status, {"error": {"message": "x"}}, {})
+    client, sent = fake_provider(broken, (200, HI, {}))
+    _, out = await ask_llm(client, ["big", "other"])
+    assert [s["model"] for s in sent] == ["big", "other"] and out[-1].text == "Hello"
+
+
+async def test_every_provider_broken_is_an_error_and_not_a_loop():
+    broken = (401, {"error": {"message": "x"}}, {})
+    client, sent = fake_provider(*[broken] * 4)
+    with pytest.raises(APIError):
+        await ask_llm(client, ["big", "other"])
+    assert len(sent) == 2

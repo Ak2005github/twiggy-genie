@@ -1,11 +1,19 @@
 """A thin wrapper over one OpenAI-compatible chat endpoint, with model fallback."""
 
 import asyncio
+import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
-from openai import APIError, AsyncOpenAI, RateLimitError
+from openai import (
+    APIConnectionError,
+    APIError,
+    APIStatusError,
+    AsyncOpenAI,
+    BadRequestError,
+    RateLimitError,
+)
 from pydantic import SecretStr
 
 from ..config import get_settings
@@ -13,6 +21,12 @@ from ..config import get_settings
 # Per-minute limits clear within a minute. A longer wait means the daily limit is used up.
 LONGEST_WAIT = 65
 MAX_TRIES = 3
+BROKEN_FOR = 3600.0
+
+# What Google documents for a tool call that has no signature, such as one made by another model.
+NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -20,6 +34,7 @@ class ToolCall:
     id: str
     name: str
     arguments: str  # JSON text exactly as the model wrote it, so it may be invalid
+    extra: dict | None = None  # Gemini's signature, which it wants back with the call
 
 
 @dataclass
@@ -53,6 +68,7 @@ class LLM:
         self.waited = 0.0
         self.requests_left_today: str | None = None
         self._free_at = dict.fromkeys(self.models, 0.0)
+        self._broken: set[str] = set()
 
     async def stream(
         self, messages: list[dict], tools: list[dict]
@@ -78,7 +94,8 @@ class LLM:
     async def _read(self, params: dict) -> AsyncIterator[str | Completion]:
         chunks, model = await self._open(params)
         text: list[str] = []
-        calls: dict[int, ToolCall] = {}
+        calls: list[ToolCall] = []
+        at: dict[int, ToolCall] = {}  # the call each index is currently writing
         usage = None
         async for chunk in chunks:
             usage = chunk.usage or usage
@@ -87,14 +104,20 @@ class LLM:
                     text.append(choice.delta.content)
                     yield choice.delta.content
                 for part in choice.delta.tool_calls or []:
-                    call = calls.setdefault(part.index, ToolCall("", "", ""))
+                    index = part.index or 0
+                    call = at.get(index)
+                    # Gemini may give several calls the same index. A new id means a new call.
+                    if call is None or (part.id and call.id and part.id != call.id):
+                        call = at[index] = ToolCall("", "", "")
+                        calls.append(call)
                     call.id = part.id or call.id
+                    call.extra = (part.model_extra or {}).get("extra_content") or call.extra
                     if part.function:
                         call.name += part.function.name or ""
                         call.arguments += part.function.arguments or ""
         yield Completion(
             text="".join(text).strip(),
-            tool_calls=[calls[i] for i in sorted(calls)],
+            tool_calls=calls,
             input_tokens=usage.prompt_tokens if usage else 0,
             output_tokens=usage.completion_tokens if usage else 0,
             model=model,
@@ -114,25 +137,71 @@ class LLM:
             try:
                 client = self._clients[model]
                 raw = await client.chat.completions.with_raw_response.create(
-                    model=model, **params, **_reasoning(model)
+                    model=model, **_adapt(params, model)
                 )
             except RateLimitError as exc:
                 self._free_at[model] = time.monotonic() + _retry_after(exc)
                 soonest = min(self._free_at.values()) - time.monotonic()
                 if soonest > LONGEST_WAIT or waits >= 3:
                     raise
+            except (APIConnectionError, APIStatusError) as exc:
+                # A bad key, a retired model or an outage at one provider. A 400 is about the
+                # request itself, and stream() decides whether to try that again.
+                others = [m for m in self.models if m != model and m not in self._broken]
+                if isinstance(exc, BadRequestError) or not others:
+                    raise
+                log.warning("%s failed, trying the next model: %s", model, exc)
+                self._broken.add(model)
+                self._free_at[model] = time.monotonic() + BROKEN_FOR
             else:
                 self.requests_left_today = raw.headers.get("x-ratelimit-remaining-requests")
                 return raw.parse(), model
 
 
-def _reasoning(model: str) -> dict:
-    """Picking a filter does not need long thinking, and thinking spends the token quota."""
-    if "gpt-oss" in model:
-        return {"reasoning_effort": "low"}
-    if "qwen" in model:  # otherwise its thinking appears in the reply, in <think> tags
-        return {"reasoning_effort": "none"}
-    return {}
+def _adapt(params: dict, model: str) -> dict:
+    """The same request in the dialect of this model's provider."""
+    gemini = "gemini" in model
+    out = params | {"messages": [_message(m, gemini) for m in params["messages"]]}
+    if gemini:
+        if "tools" in params:
+            out["tools"] = [_plain_tool(t) for t in params["tools"]]
+        out["reasoning_effort"] = "low"
+    # Picking a filter does not need long thinking, and thinking spends the token quota.
+    elif "gpt-oss" in model:
+        out["reasoning_effort"] = "low"
+    elif "qwen" in model:  # otherwise its thinking appears in the reply, in <think> tags
+        out["reasoning_effort"] = "none"
+    return out
+
+
+def _message(message: dict, gemini: bool) -> dict:
+    """Gemini refuses a tool call without its signature, and Groq refuses one with it."""
+    if not message.get("tool_calls"):
+        return message
+    calls = [{k: v for k, v in c.items() if k != "extra_content"} for c in message["tool_calls"]]
+    if gemini:
+        for i, original in enumerate(message["tool_calls"]):
+            extra = original.get("extra_content") or (NO_SIGNATURE if i == 0 else None)
+            if extra:
+                calls[i]["extra_content"] = extra
+    return message | {"tool_calls": calls}
+
+
+def _plain_tool(tool: dict) -> dict:
+    """Gemini knows a smaller JSON schema: one type per property and no null."""
+    function = tool["function"]
+    properties = {name: _plain(prop) for name, prop in function["parameters"]["properties"].items()}
+    parameters = function["parameters"] | {"properties": properties}
+    return tool | {"function": function | {"parameters": parameters}}
+
+
+def _plain(prop: dict) -> dict:
+    out = {k: v for k, v in prop.items() if k in ("type", "description", "enum", "items")}
+    if isinstance(out.get("type"), list):
+        out["type"] = next(t for t in out["type"] if t != "null")
+    if "enum" in out:
+        out["enum"] = [v for v in out["enum"] if v is not None]
+    return out
 
 
 def _split(names: str) -> list[str]:

@@ -443,6 +443,7 @@ class Genie:
                         "type": "function",
                         "function": {"name": c.name, "arguments": c.arguments or "{}"},
                     }
+                    | ({"extra_content": c.extra} if c.extra else {})
                     for c in answer.tool_calls
                 ],
             }
