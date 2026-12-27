@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
@@ -75,4 +75,13 @@ if SITE.is_dir():
             SITE / "index.html",
             # A group link is a secret, so do not pass it on to other sites.
             headers={"Cache-Control": "no-cache", "Referrer-Policy": "same-origin"},
+        )
+else:
+
+    @app.get("/", include_in_schema=False)
+    async def not_built():
+        return PlainTextResponse(
+            "The server is running, but the website is not built yet.\n\n"
+            "In the frontend folder run: npm ci, then npm run build. Then restart the server.\n"
+            "The API docs are at /docs.\n"
         )
