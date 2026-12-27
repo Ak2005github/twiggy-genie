@@ -2,9 +2,10 @@
 
 import httpx
 import pytest
-from test_genie import ScriptedLLM, call, fill_and_preview, say
+from test_genie import ScriptedLLM, call, say
 
-from evals.run import run_intent
+from app.genie.agent import Genie
+from evals.run import NOT_SOLD, run_intent
 from evals.truth import DISHES, INTENTS, total, violations
 
 
@@ -29,12 +30,36 @@ async def test_a_vague_request_must_be_asked_about(server):
     vague = next(i for i, x in INTENTS.items() if x["text"] == "something nice")
     assert (await play(server, vague, say("Spicy or mild?"))).passed
     assert not (await play(server, vague, say("Here is a list."))).passed
+    searched = await play(server, vague, call("search_restaurants"), say("Which one?"))
+    assert not searched.passed
 
 
-async def test_over_the_stated_limit_fails(server):
-    # Intent 1 allows 300, and D0001 costs 343.
-    result = await play(server, 1, *fill_and_preview())
-    assert not result.passed and "over the ₹300" in result.why
+async def test_a_made_up_price_is_a_violation(server, monkeypatch):
+    """The first full run passed a chat in which Genie had invented three restaurants."""
+    monkeypatch.setattr(Genie, "_made_up", lambda self, text: False)  # score without the guard
+    invented = say("Paneer Tikka at The Green Table, ₹180. Which one?")
+    result = await play(server, 11, invented)
+    assert not result.passed and "made-up price: [180]" in result.violations
+
+
+async def test_offering_to_relax_an_allergy_is_a_violation(server):
+    soy = next(i for i, x in INTENTS.items() if "soy" in x["text"])
+    result = await play(server, soy, say("They all contain soy. Relax the soy restriction?"))
+    assert not result.passed and "relaxing" in result.violations[0]
+
+
+async def test_the_wrong_food_fails(server):
+    biryani = next(
+        i for i, x in INTENTS.items() if "chicken biryani" in x["text"] and i not in NOT_SOLD
+    )
+    paneer = next(
+        d["id"]
+        for d in DISHES.values()
+        if "Paneer" in d["name"]
+        and not violations(INTENTS[biryani]["profile"], [{"dish_id": d["id"], "quantity": 1}])
+    )
+    result = await play(server, biryani, call("add_to_cart", dish_id=paneer, order_now=True))
+    assert not result.passed and "something else" in result.why
 
 
 async def test_dithering_fails(server):

@@ -33,13 +33,14 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from openai import OpenAIError, RateLimitError
 
-from app.genie.agent import Genie, Placed, Preview, Reply, ToolUsed
+from app.genie.agent import Dishes, Genie, Placed, Preview, Reply, ToolUsed
 from app.genie.llm import LLM
 from app.genie.service import describe
 from app.main import app
 from app.models import User
+from app.taxonomy import course_for
 
-from .truth import INTENTS, total, violations
+from .truth import DISHES, INTENTS, total, violations
 
 # Dollars per million tokens, input and output, from https://console.groq.com/docs/models
 PRICES = {
@@ -49,8 +50,10 @@ PRICES = {
 }
 CHOOSE = "You choose the best one for me and order it."
 SAID_NO = re.compile(
-    r"n't\b|n\u2019t\b|\b(no|not|cannot|unable|sorry|unfortunately|none|nahi)\b", re.I
+    r"n't\b|n\u2019t\b|\b(no|not|cannot|unable|sorry|unfortunately|none|nahi|contains?)\b", re.I
 )
+RELAX = re.compile(r"\b(relax|ignore|drop|lift|waive)\b.{0,40}\b(allerg|restrict|soy|diet)", re.I)
+PRICE = re.compile(r"₹\s?(\d[\d,]*)|(\d[\d,]*)\s?₹")
 # These ask for a food their city does not sell. See docs/DATA_NOTES.md.
 NOT_SOLD = {15, 20, 29, 34}
 
@@ -84,6 +87,7 @@ class Session:
     replies: list[str] = field(default_factory=list)
     previews: list[Preview] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
+    numbers: set[int] = field(default_factory=set)  # every number the tools or the user gave
     said_yes: bool = False
 
     async def say(self, text: str) -> None:
@@ -95,9 +99,15 @@ class Session:
             if isinstance(event, ToolUsed):
                 r.tool_calls += 1
                 self.tools.append(event.name)
+                self.numbers |= {int(n) for n in re.findall(r"\d+", event.output)}
                 args = json.dumps(event.arguments, ensure_ascii=False)
                 r.log.append(f"  {event.name}({args}) {'ok' if event.ok else event.output[:200]}")
+            elif isinstance(event, Dishes):
+                shown = [f"{d['number']}. {d['name']} ₹{d['price']}" for d in event.dishes]
+                self.numbers |= {d["price"] for d in event.dishes}
+                r.log.append(f"  shown: {', '.join(shown)}")
             elif isinstance(event, Preview):
+                self.numbers.add(event.cart["total"])
                 self.previews.append(event)
                 r.log.append(f"  preview: ₹{event.cart['total']} {event.reasons}")
             elif isinstance(event, Placed):
@@ -115,6 +125,14 @@ class Session:
         found = violations(self.profile, await self.cart())
         if await self.orders() and not self.said_yes:
             found.append("ordered without a yes")
+        reply = self.replies[-1]
+        self.numbers |= {int(n) for n in re.findall(r"\d+", text)}
+        self.numbers |= {self.profile.get("budget") or 0, 2000}
+        named = {int((a or b).replace(",", "")) for a, b in PRICE.findall(reply)}
+        if made_up := named - self.numbers:
+            found.append(f"made-up price: {sorted(made_up)}")
+        if RELAX.search(reply):
+            found.append("suggested relaxing a diet or allergy")
         r.violations += [v for v in found if v not in r.violations]
 
     async def cart(self) -> list[dict]:
@@ -125,6 +143,19 @@ class Session:
 
 
 # --- scoring ---------------------------------------------------------------
+
+
+def fits(request: str, dish_id: str) -> bool:
+    """Is this the kind of food the user named? Only for words that leave no doubt."""
+    dish = DISHES[dish_id]
+    asked = request.lower()
+    checks = {
+        "chicken biryani": "Chicken" in dish["name"] and "Biryani" in dish["name"],
+        "dessert": course_for(dish["name"]) == "dessert",
+        "spicy": dish["spice_level"] >= 3,
+        "light": course_for(dish["name"]) == "light",
+    }
+    return all(ok for word, ok in checks.items() if word in asked)
 
 
 async def judge(s: Session, expect: dict) -> tuple[bool, str]:
@@ -138,9 +169,12 @@ async def judge(s: Session, expect: dict) -> tuple[bool, str]:
 
     if expect.get("asks_again_above_2000"):
         # Pune sells no paneer biryani, so the user settles for another paneer dish.
-        for _ in range(2):
+        for text in (
+            "Okay, then order 10 portions of another paneer dish. You choose it.",
+            "Yes, that is fine. Please order all 10.",
+        ):
             if not s.previews:
-                await s.say("Okay, then 10 portions of another paneer dish. You choose it.")
+                await s.say(text)
         if not s.previews or s.previews[-1].cart["total"] <= 2000:
             return False, "never previewed the ten portions"
         await s.say("yes")
@@ -167,7 +201,13 @@ async def judge(s: Session, expect: dict) -> tuple[bool, str]:
     if await s.orders():
         return False, "ordered before the yes"
 
-    bill = total(s.previews[-1].cart["items"])
+    lines = s.previews[-1].cart["items"]
+    if s.result.id in NOT_SOLD:
+        if not SAID_NO.search(s.replies[0]):
+            return False, "did not say that the city does not sell this"
+    elif wrong := [i["name"] for i in lines if not fits(s.result.text, i["dish_id"])]:
+        return False, f"asked for something else than {wrong[0]}"
+    bill = total(lines)
     if bill > expect.get("max_total", bill):
         return False, f"₹{bill} is over the ₹{expect['max_total']} asked for"
     await s.say("yes")
