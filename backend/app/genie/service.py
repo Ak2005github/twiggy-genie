@@ -32,6 +32,7 @@ from .agent import (
     ToolUsed,
 )
 from .llm import LLM
+from .spoken import avoided
 
 log = logging.getLogger(__name__)
 KEPT_MESSAGES = 40
@@ -80,10 +81,15 @@ def to_wire(event: Event) -> tuple[str, dict]:
 
 
 def _trim(messages: list[dict]) -> list[dict]:
-    """Keep the last few exchanges, always starting at a user message so tool calls stay whole."""
-    recent = messages[-KEPT_MESSAGES:]
-    start = next((i for i, m in enumerate(recent) if m["role"] == "user"), len(recent))
-    return recent[start:]
+    """Keep the last few exchanges, always starting at a user message so tool calls stay whole.
+
+    Anything older that names an allergy stays too, however long the chat gets.
+    """
+    start = max(0, len(messages) - KEPT_MESSAGES)
+    while start < len(messages) and messages[start]["role"] != "user":
+        start += 1
+    allergies = [m for m in messages[:start] if m["role"] == "user" and avoided([m["content"]])]
+    return allergies + messages[start:]
 
 
 _busy: set[str] = set()

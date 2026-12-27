@@ -149,6 +149,7 @@ class Genie:
     pending: Pending | None = None
     known: dict[str, set[str]] = field(default_factory=dict)  # real parameters of each tool
     found: list[dict] = field(default_factory=list)  # dishes of this turn's last search
+    turn_start: int = 0  # index of the message being answered
 
     async def start(self) -> None:
         """Load the tools and put the current profile first, keeping any earlier history."""
@@ -161,7 +162,7 @@ class Genie:
     async def ask(self, text: str) -> AsyncIterator[Event]:
         """Answer one message. Yields events as they happen, ending with a Reply."""
         self._forget_old_results()
-        before = len(self.messages)
+        before = self.turn_start = len(self.messages)
         self.messages.append({"role": "user", "content": text})
         # A preview can be answered once, by the message right after it.
         pending, self.pending = self.pending, None
@@ -315,7 +316,8 @@ class Genie:
         limit = price_limit(self._said(since_last_order=True))
         if limit is not None and total > limit:
             warned = f"above the ₹{limit} the user asked for"
-            if not any(warned in (m.get("content") or "") for m in self.messages):
+            earlier = self.messages[: self.turn_start]  # so the user has answered since
+            if not any(warned in (m.get("content") or "") for m in earlier):
                 used.ok = False
                 used.output = (
                     f"ERROR The total of ₹{total} is {warned}. Nothing is previewed. Offer "

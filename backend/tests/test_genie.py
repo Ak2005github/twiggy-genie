@@ -22,6 +22,7 @@ from app.genie.agent import (
 )
 from app.genie.consent import is_no, is_yes
 from app.genie.llm import LLM, Completion, ToolCall
+from app.genie.service import _trim
 from app.genie.spoken import avoided, price_limit
 
 
@@ -255,6 +256,22 @@ async def test_going_over_a_stated_limit_needs_the_user(connect):
         events = [e async for e in genie.ask("that is okay, order it")]
         shown = next(e for e in events if isinstance(e, Preview))
         assert shown.reasons == ["The total of ₹343 is above the ₹300 you asked for."]
+
+
+async def test_the_model_cannot_go_over_the_limit_by_trying_again(connect):
+    order = call("add_to_cart", dish_id="D0001", order_now=True)
+    llm = ScriptedLLM(order, call("preview_order"), say("It is over your limit."))
+    async with connect() as c:
+        genie, events = await run(c, llm, "order a dosa under 300")
+    assert genie.pending is None and not any(isinstance(e, Preview) for e in events)
+
+
+def test_a_long_chat_never_forgets_an_allergy():
+    chat = [{"role": "user", "content": "I am allergic to soy"}]
+    for n in range(60):
+        chat += [{"role": "user", "content": f"{n}"}, {"role": "assistant", "content": "ok"}]
+    kept = _trim(chat)
+    assert len(kept) < 50 and kept[0]["content"] == "I am allergic to soy"
 
 
 async def test_invented_dishes_are_taken_back(connect):
