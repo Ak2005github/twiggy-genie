@@ -6,6 +6,7 @@ sleeping host only delays when a change is noticed, never the recorded times.
 """
 
 import asyncio
+import contextlib
 import logging
 
 from sqlalchemy import func, select
@@ -34,7 +35,5 @@ async def run() -> None:
         except Exception:  # one bad tick must not stop every later one
             log.exception("order simulator tick failed")
             wait = RETRY_SECONDS
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(order_placed.wait(), wait)
-        except TimeoutError:
-            pass
