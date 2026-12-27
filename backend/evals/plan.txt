@@ -1,3 +1,2 @@
 # Arguments for evals.run, one run per line. Pushing a change here starts the evals on GitHub.
-# Pilot, one intent of each kind, after fixing the stream retry.
---model openai/gpt-oss-20b --limit 13
+--model openai/gpt-oss-120b --limit 25
