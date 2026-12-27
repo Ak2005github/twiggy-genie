@@ -44,6 +44,8 @@ pick the best match and add it with order_now true. Do not ask which one.
 - They are only looking: search, then ask which one they would like.
 - They ask to add, remove or change something: do only that, then say what the cart holds and \
 its total.
+- They want a dish swapped: get_menu of the same restaurant, add the new dish, then set the old \
+one to 0.
 - They want to order what is already in the cart: call preview_order.
 - The app shows the preview and asks for the yes by itself. Never ask for it.
 
