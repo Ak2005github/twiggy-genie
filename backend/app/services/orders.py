@@ -6,6 +6,7 @@ Large or over-budget orders need a second id, which only `place` hands out, so n
 call and no flag can skip asking the user again.
 """
 
+import asyncio
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -31,6 +32,8 @@ from ..models import (
 from . import cart as carts
 from .eta import eta_minutes, travel_minutes
 from .guardrails import ensure_can_serve, ensure_dish_allowed, reasons_to_ask_again
+
+order_placed = asyncio.Event()  # wakes the simulator
 
 
 class OrderLine(BaseModel):
@@ -223,6 +226,7 @@ async def place(session: AsyncSession, user: User, confirmation_id: str) -> Plac
         update(GroupOrder).where(GroupOrder.host_id == user.id).values(is_open=False)
     )
     await session.commit()
+    order_placed.set()
     placed = order_out(await _load(session, user, order.id))
     events.publish(user.id, "cart", carts.CartOut().model_dump(mode="json"))
     events.publish(user.id, "order", placed.model_dump(mode="json"))

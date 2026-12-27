@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select, update
 
+from app import simulator
 from app.models import Confirmation, Order, OrderStatus, utcnow
 from app.services import orders
 
@@ -205,3 +206,12 @@ async def test_orders_are_private(eval_user):
     assert (await b.get(f"/api/orders/{oid}")).status_code == 404
     assert (await b.post(f"/api/orders/{oid}/cancel")).status_code == 404
     assert (await b.get("/api/orders")).json() == []
+
+
+async def test_the_simulator_sleeps_until_the_next_step(eval_user, session):
+    await orders.advance_due(session, utcnow() + timedelta(days=1))  # finish every other order
+    assert await simulator.tick() is None  # nothing to do, so no more queries
+    assert not orders.order_placed.is_set()
+    await order_something(await eval_user())
+    assert orders.order_placed.is_set()
+    assert 10 < await simulator.tick() <= 15  # accepted after 15 seconds
