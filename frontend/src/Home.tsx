@@ -71,9 +71,13 @@ export function Home({ me, setMe }: { me: Profile; setMe: (me: Profile | null) =
       setText("");
       setNote("");
       setTurns((all) => [...all, { text: said, items: [], state: "thinking" }]);
+      let listed = ""; // dishes are on screen, not in the reply, so read them out too
       const update = (event: ChatEvent) => {
         setTurns((all) => [...all.slice(0, -1), applyEvent(all[all.length - 1], event)]);
-        if (event.kind === "reply" && aloud) speak(event.data.text);
+        if (event.kind === "dishes") {
+          listed = event.data.dishes.map((d) => `${d.number}: ${d.name}, ₹${d.price}. `).join("");
+        }
+        if (event.kind === "reply" && aloud) speak(listed + event.data.text);
       };
       try {
         await api.chat(said, update);

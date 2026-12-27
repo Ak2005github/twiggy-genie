@@ -20,12 +20,14 @@ from ..services import orders
 from ..services.suggestions import IST, slot_for
 from .agent import (
     Delta,
+    Dishes,
     Event,
     Genie,
     Pending,
     Placed,
     Preview,
     Reply,
+    Retract,
     ToolStarted,
     ToolUsed,
 )
@@ -65,6 +67,10 @@ def to_wire(event: Event) -> tuple[str, dict]:
             return "tool", data
         case Delta():
             return "delta", {"text": event.text}
+        case Retract():
+            return "retract", {}
+        case Dishes():
+            return "dishes", asdict(event)
         case Preview():
             return "preview", asdict(event)
         case Placed():
@@ -148,7 +154,7 @@ async def _turn(user_id: str, text: str, emit: Emit) -> None:
                 async for event in genie.ask(text):
                     kind, data = to_wire(event)
                     emit(kind, data)
-                    if kind not in ("delta", "tool_start"):
+                    if kind not in ("delta", "tool_start", "retract"):
                         shown.append({"kind": kind, "data": data})
             except Exception as exc:
                 # Raised here, it would leave the MCP client wrapped in an ExceptionGroup and

@@ -63,6 +63,17 @@ export interface Tool {
   seconds: number;
 }
 
+export interface Dish {
+  number: number;
+  id: string;
+  name: string;
+  price: number;
+  veg_type: string;
+  spice_level?: number;
+  eta_minutes: number;
+  restaurant: string;
+}
+
 export interface Suggestions {
   slot: string;
   dishes: {
@@ -97,6 +108,8 @@ export type ChatEvent =
   | { kind: "tool_start"; data: { name: string } }
   | { kind: "tool"; data: Tool }
   | { kind: "delta"; data: { text: string } }
+  | { kind: "retract"; data: object }
+  | { kind: "dishes"; data: { dishes: Dish[] } }
   | { kind: "preview"; data: Preview }
   | { kind: "placed"; data: Order }
   | { kind: "reply"; data: { text: string } }

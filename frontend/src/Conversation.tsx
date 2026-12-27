@@ -1,10 +1,12 @@
 import Markdown from "react-markdown";
-import type { ChatEvent, Order, Preview, SavedTurn, Tool } from "./api";
-import { Bill, ToolLine, Tracker, cartLines } from "./parts";
+import type { ChatEvent, Dish, Order, Preview, SavedTurn, Tool } from "./api";
+import { rupees } from "./api";
+import { Bill, FoodMark, ToolLine, Tracker, cartLines } from "./parts";
 
 export type Item =
   | { kind: "text"; text: string; draft: boolean }
   | { kind: "tool"; tool: Tool }
+  | { kind: "dishes"; dishes: Dish[] }
   | { kind: "preview"; preview: Preview }
   | { kind: "placed"; order: Order }
   | { kind: "error"; message: string };
@@ -36,6 +38,13 @@ export function applyEvent(turn: Turn, event: ChatEvent): Turn {
       return replaceDraft(event.data.text, false);
     case "tool_start": // text before a tool call is finished text
       return draft ? { ...replaceDraft(draft.text, false), state: "thinking" } : turn;
+    case "retract": // Genie named something no tool had returned, and is trying again
+      return draft ? { ...turn, state: "thinking", items: turn.items.slice(0, -1) } : turn;
+    case "dishes": {
+      const list: Item = { kind: "dishes", dishes: event.data.dishes };
+      // The sentence about the dishes was streamed first, and reads better below them.
+      return draft ? { ...turn, items: [...turn.items.slice(0, -1), list, draft] } : add(list);
+    }
     case "tool":
       return add({ kind: "tool", tool: event.data });
     case "preview":
@@ -73,6 +82,30 @@ export function Conversation(props: {
                   <div key={i} className="genie">
                     <Markdown>{item.text}</Markdown>
                   </div>
+                );
+              case "dishes":
+                return (
+                  <ol key={i} className="ideas found">
+                    {item.dishes.map((d) => (
+                      <li key={d.id}>
+                        <button
+                          disabled={props.busy}
+                          onClick={() => props.onSay(`Order number ${d.number}, ${d.name}`)}
+                        >
+                          <span className="number">{d.number}</span>
+                          <FoodMark type={d.veg_type} />
+                          <span>
+                            {d.name}
+                            <small>
+                              {d.restaurant}, {d.eta_minutes} minutes, spice {d.spice_level ?? 0} of
+                              5
+                            </small>
+                          </span>
+                          <span>{rupees(d.price)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
                 );
               case "tool":
                 return <ToolLine key={i} tool={item.tool} />;

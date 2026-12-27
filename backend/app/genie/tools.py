@@ -5,6 +5,7 @@ directions are kept small.
 """
 
 import json
+from itertools import zip_longest
 from typing import Any
 
 from mcp_types import CallToolResult, Tool
@@ -20,12 +21,18 @@ ORDER_NOW = {
 }
 
 
+# Left out of what the model sees. The profile already decides veg, and models kept adding
+# these without being asked.
+HIDDEN = {"search_restaurants": {"veg_only", "limit"}}
+
+
 def to_llm_tool(tool: Tool) -> dict:
     schema = tool.input_schema
     required = schema.get("required", [])
     properties = {
         name: _property(prop, optional=name not in required)
         for name, prop in schema.get("properties", {}).items()
+        if name not in HIDDEN.get(tool.name, ())
     }
     if tool.name == "add_to_cart":
         properties["order_now"] = ORDER_NOW
@@ -69,11 +76,26 @@ def parse_arguments(raw: str) -> dict[str, Any]:
 
 _DISH = ("id", "name", "price", "veg_type", "spice_level", "allergens", "rating", "eta_minutes")
 _RESTAURANT = ("id", "name", "cuisine", "rating")
+MAX_SHOWN = 5
 SAFE = "Every dish here already fits this user's diet (including Jain) and allergies."
 
 
 def _pick(source: dict, keys: tuple[str, ...]) -> dict:
     return {k: source[k] for k in keys if source.get(k) not in (None, [], "")}
+
+
+def numbered(search: dict) -> list[dict]:
+    """The dishes to show for a search: the best of each restaurant first, five at most.
+
+    The user and the model get this same list, so "the second one" means the same to both.
+    """
+    rounds = zip_longest(*(r["dishes"] for r in search["restaurants"]))
+    names = [r["name"] for r in search["restaurants"]]
+    dishes = [(d, name) for row in rounds for d, name in zip(row, names, strict=True) if d]
+    return [
+        {"number": n} | _pick(d, _DISH) | {"restaurant": name}
+        for n, (d, name) in enumerate(dishes[:MAX_SHOWN], 1)
+    ]
 
 
 def result_for_llm(name: str, result: CallToolResult) -> str:
@@ -82,11 +104,8 @@ def result_for_llm(name: str, result: CallToolResult) -> str:
     data = result.structured_content
     if name == "search_restaurants" and data["restaurants"]:
         data = {
-            "restaurants": [
-                _pick(r, _RESTAURANT) | {"dishes": [_pick(d, _DISH) for d in r["dishes"]]}
-                for r in data["restaurants"]
-            ],
-            "total_restaurants": data["total_restaurants"],
+            "dishes_shown_to_user": numbered(data),
+            "restaurants_found": data["total_restaurants"],
             "note": SAFE,
         }
     elif name == "get_menu":

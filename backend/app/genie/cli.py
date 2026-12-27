@@ -13,7 +13,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from openai import APIStatusError, OpenAIError, RateLimitError
 
-from .agent import Event, Genie, Placed, Preview, Reply, ToolUsed
+from .agent import Dishes, Event, Genie, Placed, Preview, Reply, ToolUsed
 from .llm import LLM
 
 
@@ -31,6 +31,13 @@ def show(event: Event) -> None:
         print(f"   [{mark}, {event.seconds:.1f}s] {event.name}({args})")
         if not event.ok:
             print(f"      {event.output[:300]}")
+    elif isinstance(event, Dishes):
+        print()
+        for d in event.dishes:
+            print(
+                f"   {d['number']}. {d['name']}  ₹{d['price']}, {d['eta_minutes']} minutes, "
+                f"{d['restaurant']}"
+            )
     elif isinstance(event, Preview):
         print("\n   --- Order preview ---")
         for i in event.cart["items"]:

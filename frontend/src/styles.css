@@ -87,7 +87,9 @@ legend { margin-bottom: 0.4rem; }
 .start { display: grid; gap: 1.1rem; }
 .ideas li + li { border-top: 1px solid #d3dcd9; }
 .ideas button { display: flex; align-items: center; gap: 0.8rem; width: 100%; padding: 0.7rem 0.4rem; border: 0; border-radius: 0; color: var(--text); text-align: left; }
-.ideas button > :nth-child(2) { flex: 1; }
+.ideas button > :nth-last-child(2) { flex: 1; }
+.found { width: 100%; max-width: 38rem; }
+.number { min-width: 1.2rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 .examples { display: grid; gap: 0.5rem; }
 .turns { display: grid; gap: 1.8rem; }
 .turns article { display: grid; gap: 0.7rem; justify-items: start; }

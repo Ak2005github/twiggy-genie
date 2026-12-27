@@ -11,15 +11,18 @@ from app.config import Settings
 from app.genie.agent import (
     MAX_MODEL_CALLS,
     Delta,
+    Dishes,
     Genie,
     Placed,
     Preview,
     Reply,
+    Retract,
     ToolStarted,
     ToolUsed,
 )
 from app.genie.consent import is_no, is_yes
 from app.genie.llm import LLM, Completion, ToolCall
+from app.genie.spoken import avoided, price_limit
 
 
 class ScriptedLLM:
@@ -70,9 +73,11 @@ async def test_search_then_answer(connect):
     llm = ScriptedLLM(call("search_restaurants", max_price=300, min_spice=4), say("Try this."))
     async with connect(diet="veg", allergens=["peanut"]) as c:
         _, events = await run(c, llm, "something spicy under 300")
-    assert [type(e) for e in events] == [ToolStarted, ToolUsed, Delta, Delta, Reply]
-    sent = json.loads(llm.seen[1][-1]["content"])
-    for d in (d for r in sent["restaurants"] for d in r["dishes"]):
+    assert [type(e) for e in events] == [ToolStarted, ToolUsed, Delta, Delta, Dishes, Reply]
+    sent = json.loads(llm.seen[1][-1]["content"])["dishes_shown_to_user"]
+    assert sent == events[-2].dishes  # the user and the model see the same numbered list
+    assert [d["number"] for d in sent] == [1, 2, 3, 4, 5]
+    for d in sent:
         assert d["price"] <= 300 and "peanut" not in d.get("allergens", [])
 
 
@@ -188,6 +193,96 @@ async def test_order_now_on_a_refused_dish_previews_nothing(connect):
     async with connect(diet="veg") as c:
         genie, events = await run(c, ScriptedLLM(refused, say("It has chicken.")), "order it")
     assert not any(isinstance(e, Preview) for e in events) and genie.pending is None
+
+
+# --- what the user says in the chat ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("no peanuts please", {"peanut"}),
+        ("I'm allergic to soy and dairy", {"soy", "dairy"}),
+        ("without egg, peanuts or tree nuts", {"egg", "peanut", "tree_nut"}),
+        ("something gluten free", {"gluten"}),
+        ("I have a nut allergy", {"peanut", "tree_nut"}),
+        ("no onions", set()),
+        ("no, the second one", set()),
+        ("paneer and cheese", set()),
+    ],
+)
+def test_allergens_said_in_the_chat(text, expected):
+    assert avoided([text]) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("under 300", 300),
+        ("below ₹1,500 total", 1500),
+        ("Kuch halka, 200 ke andar", 200),
+        ("within 30 minutes", None),
+        ("under 300 that arrives within 30 min", 300),
+        ("10 plates under 200 each", None),
+        ("make it 2", None),
+    ],
+)
+def test_price_limits_said_in_the_chat(text, expected):
+    assert price_limit([text]) == expected
+
+
+async def test_an_allergy_only_said_in_the_chat_still_blocks(connect):
+    """The profile has no allergies here. D0003 has gluten and tree nuts."""
+    llm = ScriptedLLM(
+        call("search_restaurants", query="upma"),
+        call("add_to_cart", dish_id="D0003", order_now=True),
+        say("That one has nuts."),
+    )
+    async with connect() as c:
+        genie, events = await run(c, llm, "I am allergic to nuts. Order an upma")
+        assert "tree_nut" in tools_used(events)[0].arguments["exclude_allergens"]
+        assert "asked to avoid" in tools_used(events)[1].output
+        assert genie.pending is None
+        assert (await c.call_tool("view_cart", {})).structured_content["items"] == []
+
+
+async def test_going_over_a_stated_limit_needs_the_user(connect):
+    order = call("add_to_cart", dish_id="D0001", order_now=True)  # ₹343
+    llm = ScriptedLLM(order, say("It is over your limit. Still want it?"), call("preview_order"))
+    async with connect() as c:
+        genie, events = await run(c, llm, "order a dosa under 300")
+        assert genie.pending is None and "above the ₹300" in tools_used(events)[-1].output
+        events = [e async for e in genie.ask("that is okay, order it")]
+        shown = next(e for e in events if isinstance(e, Preview))
+        assert shown.reasons == ["The total of ₹343 is above the ₹300 you asked for."]
+
+
+async def test_invented_dishes_are_taken_back(connect):
+    llm = ScriptedLLM(
+        say("Paneer Tikka from The Green Table, ₹180."),
+        call("search_restaurants", query="paneer"),
+        say("Which one would you like?"),
+    )
+    async with connect() as c:
+        genie, events = await run(c, llm, "jain food")
+    kinds = [type(e) for e in events]
+    assert kinds.index(Retract) < kinds.index(ToolUsed) < kinds.index(Dishes)
+    assert events[-1].text == "Which one would you like?"
+    assert "Green Table" not in json.dumps(genie.messages)
+    assert "Note from the app" not in json.dumps(genie.messages)
+
+
+async def test_repeating_a_search_filter_is_not_inventing(connect):
+    llm = ScriptedLLM(call("search_restaurants", max_price=310), say("All under ₹310. Which one?"))
+    async with connect() as c:
+        _, events = await run(c, llm, "something cheap")
+    assert not any(isinstance(e, Retract) for e in events)
+
+
+async def test_a_model_that_keeps_inventing_is_cut_off(connect):
+    async with connect() as c:
+        _, events = await run(c, ScriptedLLM(say("Only ₹180!"), say("Only ₹170!")), "food")
+    assert "₹" not in events[-1].text
 
 
 # --- the yes check ---------------------------------------------------------
