@@ -156,16 +156,3 @@ The suite covers the API, the MCP server over real HTTP, the agent loop, and the
 `DATABASE_URL=none` uses a built-in SQLite file instead. It needs no account, but is erased whenever the service restarts.
 
 A free Render service sleeps after 15 idle minutes and takes about a minute to wake up. A free uptime monitor that opens `/api/health` every 10 minutes keeps it awake.
-
-## AI usage log
-
-This project was built with a lot of help from AI, and this is what it did.
-
-| | |
-|---|---|
-| **Tool** | Claude, by Anthropic, in one long chat from 25 to 27 December 2026 |
-| **Written by Claude** | Most of the code, tests and documentation in this repository, from the brief and from my instructions |
-| **Done by me** | Chose Python, React and Groq, and the scope including every bonus feature. Set up the accounts and keys. Ran the versions on my laptop against real models and reported what went wrong |
-| **Found by using it** | The failed "Spice House 7" lookup, and the chat in which "peanut bhi chalega" went straight to the bill. Both are in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
-| **Checked by** | Automated tests on SQLite and Postgres, evals against the raw dataset, and reading the eval chats one by one, which Claude did |
-| **AI inside the product** | Genie runs on gpt-oss-120b, with Qwen, gpt-oss-20b and optionally Gemini as fallbacks |
